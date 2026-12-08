@@ -8,11 +8,11 @@ namespace NeeView
         private readonly List<ScriptUnit> _units = new();
         private readonly System.Threading.Lock _lock = new();
 
-        public ScriptUnit Run(object? sender, string script, string? name, List<object>? args)
+        public ScriptUnit Run(object? sender, string script, string? name, List<object>? args, bool isSync)
         {
             var unit = new ScriptUnit(this);
             Add(unit);
-            unit.Execute(sender, script, name, args);
+            unit.Execute(sender, script, name, args, isSync);
             return unit;
         }
 

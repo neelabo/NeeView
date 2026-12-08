@@ -70,7 +70,9 @@ namespace NeeView
         [WordNodeMember]
         public void Wait()
         {
-            BookOperation.Current.WaitAsync(_cancellationToken).Wait();
+            var task = BookOperation.Current.WaitAsync(_cancellationToken);
+            ScriptTools.ThrowIfPendingOnUIThread(task, nameof(Wait));
+            task.Wait();
         }
 
 

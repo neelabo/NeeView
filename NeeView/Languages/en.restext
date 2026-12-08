@@ -18,6 +18,7 @@ _ScriptManual.S1.P3.T41=Default mouse gestures
 _ScriptManual.S1.P3.T51=Default touch operation
 _ScriptManual.S1.P3.T61=Default arguments
 _ScriptManual.S1.P3.T71=Arguments description
+_ScriptManual.S1.P3.T81=Run on the UI thread and wait for the script to finish. Settings it changes are applied before the view is drawn again. NeeView does not respond while it runs, and Wait() raises an error when it would have to wait.
 _ScriptManual.S2=Command script
 _ScriptManual.S2.P1=If the script file is placed in the script folder, it can be used as a command. One file is one command.
 _ScriptManual.S2.P1.I1=Shortcuts can be set in the "@SettingPage.Command.Main" of the Options like normal commands.

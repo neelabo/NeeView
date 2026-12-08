@@ -18,6 +18,7 @@ _ScriptManual.S1.P3.T41=既定のマウスジェスチャー
 _ScriptManual.S1.P3.T51=既定のタッチ操作
 _ScriptManual.S1.P3.T61=既定の引数
 _ScriptManual.S1.P3.T71=引数の説明
+_ScriptManual.S1.P3.T81=UIスレッドで実行し、スクリプトの終了を待ちます。変更した設定は次の描画より前に反映されます。実行中は NeeView が応答しなくなり、Wait() は待機が必要な場合にエラーになります。
 _ScriptManual.S2=コマンドスクリプト
 _ScriptManual.S2.P1=スクリプトフォルダーにスクリプトファイルが配置されているとコマンドとして使用可能になります。１ファイルが１コマンドになります。
 _ScriptManual.S2.P1.I1=設定の「@SettingPage.Command.Main」で通常のコマンドと同様にショートカットを設定できます。

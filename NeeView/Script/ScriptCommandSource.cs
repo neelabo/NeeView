@@ -1,5 +1,6 @@
 ﻿using NeeLaboratory.Text;
 using NeeView.Properties;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -39,6 +40,7 @@ namespace NeeView
         public string TouchGesture { get; private set; } = "";
         public string Args { get; private set; } = "";
         public string ArgsDescription { get; private set; } = "";
+        public bool IsSync { get; private set; }
 
         public static ScriptCommandSource Create(string path)
         {
@@ -128,6 +130,9 @@ namespace NeeView
                                     {
                                         shortcutKey.Add(value);
                                     }
+                                    break;
+                                case "@sync":
+                                    source.IsSync = !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
                                     break;
                                 case "@touchgesture":
                                     if (!string.IsNullOrEmpty(value))
