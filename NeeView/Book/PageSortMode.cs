@@ -31,6 +31,18 @@ namespace NeeView
         [AliasName("SortOrder.SizeDescending")]
         SizeDescending,
 
+        [AliasName("SortOrder.PixelCount")]
+        PixelCount,
+
+        [AliasName("SortOrder.PixelCountDescending")]
+        PixelCountDescending,
+
+        [AliasName("SortOrder.AspectRatio")]
+        AspectRatio,
+
+        [AliasName("SortOrder.AspectRatioDescending")]
+        AspectRatioDescending,
+
         [AliasName("SortOrder.Entry")]
         Entry,
 
@@ -52,7 +64,7 @@ namespace NeeView
         {
             return mode switch
             {
-                PageSortMode.FileNameDescending or PageSortMode.FileTypeDescending or PageSortMode.TimeStampDescending or PageSortMode.SizeDescending or PageSortMode.EntryDescending => true,
+                PageSortMode.FileNameDescending or PageSortMode.FileTypeDescending or PageSortMode.TimeStampDescending or PageSortMode.SizeDescending or PageSortMode.PixelCountDescending or PageSortMode.AspectRatioDescending or PageSortMode.EntryDescending => true,
                 _ => false,
             };
         }
