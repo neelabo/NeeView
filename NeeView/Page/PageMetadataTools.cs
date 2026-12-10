@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
+using System.Windows;
 
 namespace NeeView
 {
@@ -21,6 +22,19 @@ namespace NeeView
             }
 
             return 0;
+        }
+
+        /// <summary>
+        /// 画像のピクセルサイズ。画像でないページは 0x0
+        /// </summary>
+        public static Size GetPictureSize(Page page, CancellationToken token)
+        {
+            if (page.Content.IsFileContent) return default;
+
+            var pictureInfo = page.GetContentPictureInfo(LoadPictureInfo(page, token));
+            if (pictureInfo is null) return default;
+
+            return pictureInfo.OriginalSize;
         }
 
         public static string GetValueString(Page page, string? name, CancellationToken token)
