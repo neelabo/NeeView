@@ -47,6 +47,18 @@ namespace NeeView
                 case PageSortMode.SizeDescending:
                     pages = pages.OrderByFolderOrder(folderSortOrder).ThenByDescending(e => e.ArchiveEntry.Length).ThenByFileName(folderSortOrder, token);
                     break;
+                case PageSortMode.PixelCount:
+                    pages = pages.OrderByFolderOrder(folderSortOrder).ThenBy(e => GetPixelCount(e, token)).ThenByFileName(folderSortOrder, token);
+                    break;
+                case PageSortMode.PixelCountDescending:
+                    pages = pages.OrderByFolderOrder(folderSortOrder).ThenByDescending(e => GetPixelCount(e, token)).ThenByFileName(folderSortOrder, token);
+                    break;
+                case PageSortMode.AspectRatio:
+                    pages = pages.OrderByFolderOrder(folderSortOrder).ThenBy(e => GetAspectRatio(e, token)).ThenByFileName(folderSortOrder, token);
+                    break;
+                case PageSortMode.AspectRatioDescending:
+                    pages = pages.OrderByFolderOrder(folderSortOrder).ThenByDescending(e => GetAspectRatio(e, token)).ThenByFileName(folderSortOrder, token);
+                    break;
                 case PageSortMode.Random:
                     sortSeed = sortSeed != 0 ? sortSeed : Random.Shared.Next(1, int.MaxValue);
                     var random = new Random(sortSeed);
@@ -63,6 +75,18 @@ namespace NeeView
             }
 
             return new BookPageSortResult(pages.ToList(), sortMode, sortSeed, folderSortOrder);
+        }
+
+        private static double GetPixelCount(Page page, CancellationToken token)
+        {
+            var size = PageMetadataTools.GetPictureSize(page, token);
+            return size.Width * size.Height;
+        }
+
+        private static double GetAspectRatio(Page page, CancellationToken token)
+        {
+            var size = PageMetadataTools.GetPictureSize(page, token);
+            return size.Height > 0.0 ? size.Width / size.Height : 0.0;
         }
     }
 
