@@ -337,6 +337,9 @@ namespace NeeView
             options.Converters.Add(new DiffJsonConverter<ImageGridConfig>());
             options.Converters.Add(new DiffJsonConverter<ImageResizeFilterConfig>());
             options.Converters.Add(new DiffJsonConverter<UnsharpMaskConfig>());
+            options.Converters.Add(new DiffJsonConverter<SuperResolutionConfig>());
+            options.Converters.Add(new DiffJsonConverter<SuperResolutionLayer>());
+            options.Converters.Add(new DiffJsonConverter<SuperResolutionParameter>());
 
             options.Converters.Add(new DiffJsonConverter<ViewConfig>());
             options.Converters.Add(new DiffJsonConverter<MouseConfig>());
