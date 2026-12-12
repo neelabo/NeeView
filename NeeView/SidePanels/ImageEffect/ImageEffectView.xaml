@@ -128,6 +128,119 @@
                 <Separator />
 
                 <DockPanel Margin="0,5">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource NavigateButtonStyle}" HorizontalAlignment="Left" Command="{Binding AddSuperResolutionLayerCommand}"
+                                Visibility="{Binding Source={x:Static local:Config.Current}, Path=SuperResolution.IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Image Style="{StaticResource AddIconImageStyle}" />
+                        </Button>
+                        <nwc:ToggleSwitch IsChecked="{Binding Source={x:Static local:Config.Current}, Path=SuperResolution.IsEnabled}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Text="{properties:TextBinding Effect.SuperResolution}" VerticalAlignment="Center" />
+                </DockPanel>
+
+                <StackPanel Visibility="{Binding Source={x:Static local:Config.Current}, Path=SuperResolution.IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+
+                    <ItemsControl ItemsSource="{Binding SuperResolutionLayers}" IsTabStop="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+
+                                    <DockPanel Margin="0,0,0,10" LastChildFill="True" Background="Transparent" KeyboardNavigation.TabNavigation="Local" >
+                                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" KeyboardNavigation.TabIndex="3">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Setter Property="Visibility" Value="Hidden"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DockPanel}, Path=IsMouseOver}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
+                                            <Button Style="{StaticResource NavigateButtonStyle}" Command="{Binding MoveUpCommand}">
+                                                <Image Style="{StaticResource KeyboardArrowUpIconImageStyle}" />
+                                            </Button>
+                                            <Button Style="{StaticResource NavigateButtonStyle}" Command="{Binding MoveDownCommand}">
+                                                <Image Style="{StaticResource KeyboardArrowDownIconImageStyle}" />
+                                            </Button>
+                                            <Button Style="{StaticResource NavigateButtonStyle}" Command="{Binding DeleteCommand}">
+                                                <Image Style="{StaticResource ClearIconImageStyle}" />
+                                            </Button>
+                                        </StackPanel>
+
+                                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center" Width="22" TabIndex="1" />
+
+                                        <Grid KeyboardNavigation.TabIndex="2">
+                                            <ComboBox ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" ToolTip="{Binding SelectedFilter.Id}">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Name}" ToolTip="{Binding Id}" TextTrimming="CharacterEllipsis" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                            <TextBlock Text="{properties:TextBinding Effect.SuperResolution.SelectFilter}" Margin="8,0,24,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Control.GrayText}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"
+                                                       Visibility="{Binding IsFilterEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        </Grid>
+
+                                    </DockPanel>
+
+                                    <TextBlock Text="{Binding StatusMessage}" ToolTip="{Binding StatusDetail}" Margin="22,-5,0,5" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource Control.Accent}"
+                                               Visibility="{Binding StatusMessage, Converter={StaticResource StringNullOrWhiteSpaceToVisibilityConverter}}" />
+
+                                    <ItemsControl ItemsSource="{Binding Parameters}" Margin="22,0,0,0" IsTabStop="False"
+                                                  Visibility="{Binding IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,0,0,5" KeyboardNavigation.TabNavigation="Local">
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Style="{StaticResource NavigateButtonStyle}" Command="{Binding ResetCommand}"
+                                                                ToolTip="{properties:TextBinding Effect.SuperResolution.ResetParameter}" TabIndex="2">
+                                                            <TextBlock Text="&#x21BA;" />
+                                                        </Button>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ValueText}" Margin="5,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Background="Transparent">
+                                                            <TextBlock.InputBindings>
+                                                                <MouseBinding Gesture="LeftDoubleClick" Command="{Binding ResetCommand}" />
+                                                            </TextBlock.InputBindings>
+                                                        </TextBlock>
+                                                    </DockPanel>
+                                                    <!-- Value is bound after the range so that it is not clipped to the default range of the slider. -->
+                                                    <Slider Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Value="{Binding Value}"
+                                                            SmallChange="{Binding SmallChange}" LargeChange="{Binding LargeChange}"
+                                                            TickFrequency="{Binding TickFrequency, Mode=OneWay}" IsSnapToTickEnabled="{Binding IsSnapToTick, Mode=OneWay}"
+                                                            TabIndex="1" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <Separator/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="{properties:TextBinding Effect.SuperResolution.Empty}" Margin="10,5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Control.GrayText}"
+                               Visibility="{Binding IsSuperResolutionEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                    <WrapPanel HorizontalAlignment="Right">
+                        <Button Margin="5" Command="{Binding RefreshSuperResolutionCommand}">
+                            <TextBlock Margin="5" Text="{properties:TextBinding Effect.SuperResolution.Refresh}" Foreground="{DynamicResource Control.Accent}" />
+                        </Button>
+                        <Button Margin="5" Command="{Binding OpenShaderFolderCommand}">
+                            <TextBlock Margin="5" Text="{properties:TextBinding Effect.SuperResolution.OpenFolder}" Foreground="{DynamicResource Control.Accent}" />
+                        </Button>
+                    </WrapPanel>
+
+                </StackPanel>
+
+                <Separator />
+
+                <DockPanel Margin="0,5">
                     <nwc:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding Source={x:Static local:Config.Current}, Path=ImageResizeFilter.IsEnabled}"
                             VerticalAlignment="Center" />
                     <TextBlock Text="{properties:TextBinding Effect.ResizeFilter}" VerticalAlignment="Center" />

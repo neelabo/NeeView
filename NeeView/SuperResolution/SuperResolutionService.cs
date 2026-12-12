@@ -1,5 +1,6 @@
 ﻿using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
+using NeeView.Properties;
 using NeeView.SuperResolution;
 using System;
 using System.Collections.Generic;
@@ -107,6 +108,30 @@ namespace NeeView
             _library.Refresh();
             Interlocked.Increment(ref _version);
             EffectsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// Opens the user filter folder in the file manager, creating it when missing.
+        /// </summary>
+        public void OpenShaderFolder()
+        {
+            if (_disposed) return;
+
+            var path = Config.Current.Shader.ShaderFolder;
+
+            try
+            {
+                var directory = new DirectoryInfo(path);
+                if (!directory.Exists)
+                {
+                    directory.Create();
+                }
+                ExternalProcess.OpenWithFileManager(path, true, new ExternalProcessOptions() { IsThrowException = true });
+            }
+            catch (Exception ex)
+            {
+                new MessageDialog(TextResources.GetString("Effect.SuperResolution.OpenFolderError"), ex.Message).ShowDialog();
+            }
         }
 
         public long GetCacheSize() => _compiler.GetCacheSize();

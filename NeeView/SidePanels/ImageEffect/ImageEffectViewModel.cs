@@ -35,6 +35,9 @@ namespace NeeView
             EffectLayers = new(Config.Current.ImageEffect.Layers, e => new EffectLayerDocument(e));
             EffectLayers.CollectionChanged += (s, e) => UpdateCanExecute();
 
+            SuperResolutionLayers = new(Config.Current.SuperResolution.Layers, e => new SuperResolutionLayerDocument(e));
+            SuperResolutionLayers.CollectionChanged += (s, e) => UpdateCanExecute();
+
             _profileSources = EffectProfileCollection.Current;
             _profileSources.SubscribePropertyChanged(nameof(EffectProfileCollection.SelectedProfile),
                 (s, e) =>
@@ -73,10 +76,19 @@ namespace NeeView
 
         public ObservableCollectionSync<EffectLayer, EffectLayerDocument> EffectLayers { get; set; }
 
+        public ObservableCollectionSync<SuperResolutionLayer, SuperResolutionLayerDocument> SuperResolutionLayers { get; }
+
 
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(AddEffectLayerCommand))]
         public partial bool CanAddEffectLayer { get; private set; }
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(AddSuperResolutionLayerCommand))]
+        public partial bool CanAddSuperResolutionLayer { get; private set; }
+
+        [ObservableProperty]
+        public partial bool IsSuperResolutionEmpty { get; private set; }
 
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(DeleteProfileCommand))]
@@ -89,6 +101,8 @@ namespace NeeView
         private void UpdateCanExecute()
         {
             CanAddEffectLayer = Config.Current.ImageEffect.Layers.CanCreateNew();
+            CanAddSuperResolutionLayer = Config.Current.SuperResolution.CanCreateNew();
+            IsSuperResolutionEmpty = Config.Current.SuperResolution.Layers.Count == 0;
             CanDeleteProfile = _profileSources.CanDelete(SelectedProfile);
             CanRenameProfile = _profileSources.CanRename(SelectedProfile);
         }
@@ -106,6 +120,25 @@ namespace NeeView
         public void AddEffectLayer()
         {
             Config.Current.ImageEffect.Layers.CreateNew();
+        }
+
+        [RelayCommand(CanExecute = nameof(CanAddSuperResolutionLayer))]
+        public void AddSuperResolutionLayer()
+        {
+            Config.Current.SuperResolution.CreateNew();
+        }
+
+        [RelayCommand]
+        public void RefreshSuperResolution()
+        {
+            // The layers update their filter lists on SuperResolutionService.EffectsChanged.
+            SuperResolutionService.Current.Refresh();
+        }
+
+        [RelayCommand]
+        public void OpenShaderFolder()
+        {
+            SuperResolutionService.Current.OpenShaderFolder();
         }
 
         [RelayCommand]

@@ -23,6 +23,8 @@ namespace NeeView
     [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
     public partial class SuperResolutionConfig : ObservableObject
     {
+        public const int MaxLayerCount = 10;
+
         [DefaultEquality] private bool _isEnabled;
         [OrderedEquality] private ObservableCollectionEx<SuperResolutionLayer> _layers = new();
 
@@ -84,6 +86,72 @@ namespace NeeView
                 }
             }
             return hash.ToHashCode();
+        }
+
+        public bool CanCreateNew()
+        {
+            return _layers.Count < MaxLayerCount;
+        }
+
+        /// <summary>
+        /// Adds an empty layer at the end (layers are applied from the top)
+        /// </summary>
+        public SuperResolutionLayer? CreateNew()
+        {
+            if (!CanCreateNew()) return null;
+
+            var layer = new SuperResolutionLayer();
+            _layers.Add(layer);
+            return layer;
+        }
+
+        public bool CanMoveUp(SuperResolutionLayer layer)
+        {
+            return IndexOfLayer(layer) > 0;
+        }
+
+        public void MoveUp(SuperResolutionLayer layer)
+        {
+            if (!CanMoveUp(layer)) return;
+
+            var index = IndexOfLayer(layer);
+            _layers.Move(index, index - 1);
+        }
+
+        public bool CanMoveDown(SuperResolutionLayer layer)
+        {
+            var index = IndexOfLayer(layer);
+            return index >= 0 && index < _layers.Count - 1;
+        }
+
+        public void MoveDown(SuperResolutionLayer layer)
+        {
+            if (!CanMoveDown(layer)) return;
+
+            var index = IndexOfLayer(layer);
+            _layers.Move(index, index + 1);
+        }
+
+        public bool CanDelete(SuperResolutionLayer layer)
+        {
+            return IndexOfLayer(layer) >= 0;
+        }
+
+        public void Delete(SuperResolutionLayer layer)
+        {
+            if (!CanDelete(layer)) return;
+
+            _layers.RemoveAt(IndexOfLayer(layer));
+        }
+
+        // Layers compare by value (two new layers are equal), so look for the instance itself.
+        private int IndexOfLayer(SuperResolutionLayer layer)
+        {
+            for (int i = 0; i < _layers.Count; i++)
+            {
+                if (ReferenceEquals(_layers[i], layer)) return i;
+            }
+            return -1;
         }
 
         private void Layers_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
