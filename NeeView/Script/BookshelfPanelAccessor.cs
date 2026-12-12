@@ -129,7 +129,9 @@ namespace NeeView
         [WordNodeMember]
         public void Wait()
         {
-            _model.WaitAsync(_cancellationToken).Wait();
+            var task = _model.WaitAsync(_cancellationToken);
+            ScriptTools.ThrowIfPendingOnUIThread(task, nameof(Wait));
+            task.Wait();
         }
 
         internal void SetCancellationToken(CancellationToken cancellationToken)

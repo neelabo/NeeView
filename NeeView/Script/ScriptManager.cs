@@ -134,11 +134,11 @@ namespace NeeView
         }
 
 
-        public void Execute(object? sender, string path, string? name, List<object>? args)
+        public void Execute(object? sender, string path, string? name, List<object>? args, bool isSync = false)
         {
             if (_disposedValue) return;
 
-            _pool.Run(sender, path, name, args);
+            _pool.Run(sender, path, name, args, isSync);
         }
 
         public void CancelAll()

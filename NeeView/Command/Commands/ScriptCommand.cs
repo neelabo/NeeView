@@ -91,7 +91,8 @@ namespace NeeView
         public override void Execute(object? sender, CommandContext e)
         {
             var args = e.Args.Length > 0 ? e.Args.ToList() : StringTools.SplitArgument((e.Parameter.Cast<ScriptCommandParameter>()).Argument).ToList<object>();
-            ScriptManager.Current.Execute(sender, _path, Name, args);
+            var isSync = _sourceMap.TryGetValue(_path, out var source) && source.IsSync;
+            ScriptManager.Current.Execute(sender, _path, Name, args, isSync);
         }
 
         public override void UpdateDefaultParameter()

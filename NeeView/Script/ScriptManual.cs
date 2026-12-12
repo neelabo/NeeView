@@ -56,6 +56,7 @@ namespace NeeView
                     <tr><td>&#64;mouseGesture</td><td>@_ScriptManual.S1.P3.T41</td></tr>
                     <tr><td>&#64;name</td><td>@_ScriptManual.S1.P3.T11</td></tr>
                     <tr><td>&#64;shortCutKey</td><td>@_ScriptManual.S1.P3.T31</td></tr>
+                    <tr><td>&#64;sync</td><td>@_ScriptManual.S1.P3.T81</td></tr>
                     <tr><td>&#64;touchGesture</td><td>@_ScriptManual.S1.P3.T51</td></tr>
                 </table>
             </p>
