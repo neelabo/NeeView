@@ -74,7 +74,11 @@ namespace NeeView
         // 画像生成に影響する設定のハッシュ値取得
         private static int GetEnvironmentHashCode()
         {
-            return HashCode.Combine(Config.Current.ImageResizeFilter.GetEnvironmentHashCode(), Config.Current.ImageCustomSize.GetEnvironmentHashCode());
+            var superResolution = Config.Current.SuperResolution;
+            var superResolutionHash = superResolution.IsActive
+                ? HashCode.Combine(superResolution.GetEnvironmentHashCode(), SuperResolutionService.Current.Version, Config.Current.Shader.MaxInputPixels)
+                : 0;
+            return HashCode.Combine(Config.Current.ImageResizeFilter.GetEnvironmentHashCode(), Config.Current.ImageCustomSize.GetEnvironmentHashCode(), superResolutionHash);
         }
 
         /// <summary>
@@ -177,6 +181,10 @@ namespace NeeView
                     setting.Mode = BitmapCreateMode.HighQuality;
                     setting.ProcessImageSettings = Config.Current.ImageResizeFilter.CreateProcessImageSetting();
                     setting.ProcessImageSettings.OrientationMode = this.PictureInfo?.Metadata?.IsOrientationEnabled == true ? OrientationMode.Normalize : OrientationMode.Ignore;
+                }
+                if (Config.Current.SuperResolution.IsActive)
+                {
+                    setting.SuperResolution = Config.Current.SuperResolution;
                 }
             }
 

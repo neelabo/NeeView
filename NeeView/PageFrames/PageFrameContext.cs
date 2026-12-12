@@ -55,6 +55,9 @@ namespace NeeView.PageFrames
             _disposables.Add(ImageCustomSizeConfig.SubscribePropertyChanged((s, e) => OnPropertyChanged(nameof(ImageCustomSizeConfig))));
             _disposables.Add(ImageTrimConfig.SubscribePropertyChanged((s, e) => OnPropertyChanged(nameof(ImageTrimConfig))));
             _disposables.Add(ImageDotKeepConfig.SubscribePropertyChanged((s, e) => OnPropertyChanged(nameof(ImageDotKeepConfig))));
+            _disposables.Add(SuperResolutionConfig.SubscribePropertyChanged((s, e) => OnPropertyChanged(nameof(SuperResolutionConfig))));
+            _disposables.Add(_config.Shader.SubscribePropertyChanged(nameof(ShaderConfig.MaxInputPixels), (s, e) => OnPropertyChanged(nameof(SuperResolutionConfig))));
+            _disposables.Add(SuperResolutionService.Current.SubscribeEffectsChanged((s, e) => AppDispatcher.BeginInvoke(() => OnPropertyChanged(nameof(SuperResolutionConfig)))));
             _disposables.Add(_config.Image.Standard.SubscribePropertyChanged(nameof(ImageStandardConfig.IsAspectRatioEnabled), (s, e) => OnPropertyChanged(nameof(IsAspectRatioEnabled))));
             _disposables.Add(() => _viewScrollContext.Clear());
             _disposables.Add(_slideshow.SubscribePropertyChanged(nameof(SlideShow.IsPlaying), SlideShowIsPlayngChanged));
@@ -133,6 +136,7 @@ namespace NeeView.PageFrames
         public ViewConfig ViewConfig => _config.View;
         public PerformanceConfig PerformanceConfig => _config.Performance;
         public ImageResizeFilterConfig ImageResizeFilterConfig => _config.ImageResizeFilter;
+        public SuperResolutionConfig SuperResolutionConfig => _config.SuperResolution;
         public ImageCustomSizeConfig ImageCustomSizeConfig => _config.ImageCustomSize;
         public ImageTrimConfig ImageTrimConfig => _config.ImageTrim;
         public ImageDotKeepConfig ImageDotKeepConfig => _config.ImageDotKeep;

@@ -124,6 +124,11 @@ namespace NeeView
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
         public ImageResizeFilterConfig ImageResizeFilter { get; set; } = new ImageResizeFilterConfig();
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public SuperResolutionConfig SuperResolution { get; set; } = new SuperResolutionConfig();
+
+        public ShaderConfig Shader { get; set; } = new ShaderConfig();
+
         public ViewConfig View { get; set; } = new ViewConfig();
 
         public MouseConfig Mouse { get; set; } = new MouseConfig();

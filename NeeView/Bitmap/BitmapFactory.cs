@@ -29,6 +29,23 @@ namespace NeeView
         /// <returns></returns>
         public BitmapSource CreateBitmapSource(Stream stream, BitmapInfo? info, Size size, BitmapCreateSetting setting, CancellationToken token)
         {
+            // by super-resolution filters
+            if (!size.IsEmpty && setting.SuperResolution is not null)
+            {
+                var bitmap = CreateBitmapSourceWithSuperResolution(stream, info, size, setting, token);
+                if (bitmap is not null)
+                {
+                    return bitmap;
+                }
+
+                // Not applied. Without the resize filter, keep the usual behavior: decode at the
+                // image's own size and let the view scale it.
+                if (setting.Mode != BitmapCreateMode.HighQuality)
+                {
+                    return DefaultBitmapFactory.Create(stream, info, Size.Empty, token);
+                }
+            }
+
             // by MagicScaler
             if (!size.IsEmpty && setting.Mode == BitmapCreateMode.HighQuality)
             {
@@ -64,6 +81,50 @@ namespace NeeView
 
             // by Default
             return DefaultBitmapFactory.Create(stream, info, size, token);
+        }
+
+        /// <summary>
+        /// Upscale with the super-resolution filters, then fit the target size.
+        /// </summary>
+        /// <returns>null when the filters do not apply or fail (the caller falls back to the usual path)</returns>
+        private BitmapSource? CreateBitmapSourceWithSuperResolution(Stream stream, BitmapInfo? info, Size size, BitmapCreateSetting setting, CancellationToken token)
+        {
+            Debug.Assert(setting.SuperResolution is not null);
+
+            BitmapSource? bitmap;
+            try
+            {
+                bitmap = SuperResolutionService.Current.TryCreate(stream, info, size, setting.SuperResolution, token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (OutOfMemoryException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                token.ThrowIfCancellationRequested();
+                Debug.WriteLine("SuperResolution Failed: " + ex.Message);
+                return null;
+            }
+
+            if (bitmap is null)
+            {
+                return null;
+            }
+
+            // The filters may stop short of or overshoot the target (e.g. x2 steps). With the resize
+            // filter, fit it exactly with MagicScaler; otherwise the view scales it like any image.
+            var (targetWidth, targetHeight) = SuperResolutionService.GetTargetSize(size, bitmap.PixelWidth, bitmap.PixelHeight);
+            if (setting.Mode == BitmapCreateMode.HighQuality && (bitmap.PixelWidth != targetWidth || bitmap.PixelHeight != targetHeight))
+            {
+                using var ms = CreateTiffStream(bitmap);
+                return _magicScaler.Create(ms, null, size, setting.ProcessImageSettings);
+            }
+            return bitmap;
         }
 
         /// <summary>
@@ -154,7 +215,14 @@ namespace NeeView
             // convert stream to raw size BitmapImage using default decoder
             BitmapSource bitmap = DefaultBitmapFactory.Create(stream, info, Size.Empty, token);
 
-            // convert bitmap to TIFF stream
+            return CreateTiffStream(bitmap);
+        }
+
+        /// <summary>
+        /// convert bitmap to uncompressed TIFF stream (input for MagicScaler)
+        /// </summary>
+        private static MemoryStream CreateTiffStream(BitmapSource bitmap)
+        {
             var encoder = new TiffBitmapEncoder() { Compression = TiffCompressOption.None };
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
             var ms = new MemoryStream();

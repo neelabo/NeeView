@@ -651,6 +651,7 @@ namespace NeeView.PageFrames
 
                 case nameof(Context.ImageResizeFilterConfig):
                 case nameof(Context.ImageDotKeepConfig):
+                case nameof(Context.SuperResolutionConfig):
                     using (_context.IgnoreScaleStretchTracking())
                     {
                         UpdateContainers(PageFrameDirtyLevel.Heavy, TransformMask.None, false, false);

@@ -349,6 +349,7 @@ namespace NeeView
 
             options.Converters.Add(new DiffJsonConverter<CommandConfig>());
             options.Converters.Add(new DiffJsonConverter<ScriptConfig>());
+            options.Converters.Add(new DiffJsonConverter<ShaderConfig>());
 
             options.Converters.Add(new DiffJsonConverter<PrintModelMemento>());
 

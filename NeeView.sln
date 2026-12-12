@@ -31,6 +31,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeeView.Susie.Server", "Nee
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeeLaboratory.Runtime", "NeeLaboratory.Runtime\NeeLaboratory.Runtime.csproj", "{D58D1CF3-E36C-41CC-9E58-B45DE7C1EFD2}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeeView.SuperResolution", "NeeView.SuperResolution\NeeView.SuperResolution.csproj", "{0F78CE69-2B0A-4A70-95B3-5F6689DCCAE3}"
+EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeeView.UnitTest", "NeeView.UnitTest\NeeView.UnitTest.csproj", "{9B417988-8D34-40CB-AE64-42B69701E290}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeeLaboratory.SourceGenerator", "NeeLaboratory.SourceGenerator\NeeLaboratory.SourceGenerator.csproj", "{524C9947-50DA-46AF-AE81-F990E558D462}"
@@ -96,6 +98,12 @@ Global
 		{D58D1CF3-E36C-41CC-9E58-B45DE7C1EFD2}.Release|x64.Build.0 = Release|Any CPU
 		{D58D1CF3-E36C-41CC-9E58-B45DE7C1EFD2}.Remote|x64.ActiveCfg = Debug|Any CPU
 		{D58D1CF3-E36C-41CC-9E58-B45DE7C1EFD2}.Remote|x64.Build.0 = Debug|Any CPU
+		{0F78CE69-2B0A-4A70-95B3-5F6689DCCAE3}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{0F78CE69-2B0A-4A70-95B3-5F6689DCCAE3}.Debug|x64.Build.0 = Debug|Any CPU
+		{0F78CE69-2B0A-4A70-95B3-5F6689DCCAE3}.Release|x64.ActiveCfg = Release|Any CPU
+		{0F78CE69-2B0A-4A70-95B3-5F6689DCCAE3}.Release|x64.Build.0 = Release|Any CPU
+		{0F78CE69-2B0A-4A70-95B3-5F6689DCCAE3}.Remote|x64.ActiveCfg = Debug|Any CPU
+		{0F78CE69-2B0A-4A70-95B3-5F6689DCCAE3}.Remote|x64.Build.0 = Debug|Any CPU
 		{9B417988-8D34-40CB-AE64-42B69701E290}.Debug|x64.ActiveCfg = Debug|x64
 		{9B417988-8D34-40CB-AE64-42B69701E290}.Debug|x64.Build.0 = Debug|x64
 		{9B417988-8D34-40CB-AE64-42B69701E290}.Release|x64.ActiveCfg = Release|x64
