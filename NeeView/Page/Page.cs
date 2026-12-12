@@ -309,6 +309,20 @@ namespace NeeView
                     return new StringSearchValue(PageMetadataTools.GetValueString(this, parameter, token));
                 case "rating":
                     return new IntegerSearchValue(PageMetadataTools.GetRating(this, token));
+                case "width":
+                    return new IntegerSearchValue((long)PageMetadataTools.GetPictureSize(this, token).Width);
+                case "height":
+                    return new IntegerSearchValue((long)PageMetadataTools.GetPictureSize(this, token).Height);
+                case "pixels":
+                    {
+                        var size = PageMetadataTools.GetPictureSize(this, token);
+                        return new IntegerSearchValue((long)size.Width * (long)size.Height);
+                    }
+                case "aspect":
+                    {
+                        var size = PageMetadataTools.GetPictureSize(this, token);
+                        return new DecimalSearchValue(size.Height > 0.0 ? size.Width / size.Height : 0.0);
+                    }
                 default:
                     throw new NotSupportedException($"Not supported SearchProperty: {profile.Name}");
             }

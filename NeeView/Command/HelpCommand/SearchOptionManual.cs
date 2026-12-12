@@ -171,6 +171,10 @@ namespace NeeView
             @_SearchManual.S3.P8
 
             <p><pre><code>/p.meta.parameters smile</code></pre></p>
+
+            @_SearchManual.S3.P9
+
+            <p><pre><code>/width /ge 1500 /aspect /lt 1</code></pre></p>
             """;
 
 
@@ -244,7 +248,7 @@ namespace NeeView
         // Alias: Property Options
         private static string CreatePropertyAliasTable(SearchContext searchContext)
         {
-            var options = new string[] { "/text", "/date", "/size", "/bookmark", "/history", "/playlist", "/title", "/subject", "/rating", "/tags", "/comments" };
+            var options = new string[] { "/text", "/date", "/size", "/bookmark", "/history", "/playlist", "/title", "/subject", "/rating", "/tags", "/comments", "/width", "/height", "/pixels", "/aspect" };
 
             var node = new TagNode("table");
 
@@ -360,6 +364,7 @@ namespace NeeView
             return Type.GetTypeCode(type) switch
             {
                 TypeCode.Int64 => "Integer",
+                TypeCode.Double => "Decimal",
                 _ => type.Name,
             };
         }
