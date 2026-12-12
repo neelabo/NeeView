@@ -18,6 +18,34 @@ namespace NeeView.UnitTest
 
         private static readonly string BundledFolder = Path.Combine(AppContext.BaseDirectory, "Libraries", "Shaders");
 
+        // A valid header, but the pass calls a function that does not exist.
+        private const string BrokenFilter = """
+            //!NEEVIEW EFFECT
+            //!VERSION 1
+
+            //!TEXTURE
+            Texture2D INPUT;
+
+            //!TEXTURE
+            //!WIDTH INPUT_WIDTH * 2
+            //!HEIGHT INPUT_HEIGHT * 2
+            Texture2D OUTPUT;
+
+            //!SAMPLER
+            //!FILTER LINEAR
+            SamplerState sam;
+
+            //!PASS 1
+            //!STYLE PS
+            //!IN INPUT
+            //!OUT OUTPUT
+
+            float4 Pass1(float2 pos)
+            {
+                return undefined_function(pos);
+            }
+            """;
+
         private readonly SuperResolutionService _service;
 
 
@@ -110,6 +138,42 @@ namespace NeeView.UnitTest
             var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("NoSuch/Filter", UpscaleM), CancellationToken.None);
             Assert.NotNull(bitmap);
             Assert.Equal(128, bitmap.PixelWidth);
+        }
+
+        [Fact]
+        public void CompileErrorIsRememberedUntilRefresh()
+        {
+            var folder = Directory.CreateTempSubdirectory("NeeView.SuperResolutionTest.");
+            try
+            {
+                File.WriteAllText(Path.Combine(folder.FullName, "Broken.hlsl"), BrokenFilter);
+                using var service = new SuperResolutionService(() => [BundledFolder, folder.FullName], null, () => 4_000_000);
+                var changes = 0;
+                service.CompileErrorsChanged += (s, e) => changes++;
+                var entry = service.Library.Find("Broken")!;
+                Assert.NotNull(entry.Effect);
+                Assert.Null(service.GetError(entry));
+
+                // The broken layer is skipped; the other one still runs.
+                var png = CreateTestPng(64, 64);
+                var bitmap = service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("Broken", UpscaleM), CancellationToken.None);
+                Assert.NotNull(bitmap);
+                Assert.Equal(128, bitmap.PixelWidth);
+                Assert.Contains("undefined_function", service.GetError(entry));
+                Assert.Equal(1, changes);
+
+                // Not compiled again for the next page.
+                Assert.Null(service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("Broken"), CancellationToken.None));
+                Assert.Equal(1, changes);
+
+                // Refresh forgets the error: the filter is compiled again when it is next run.
+                service.Refresh();
+                Assert.Null(service.GetError(service.Library.Find("Broken")!));
+            }
+            finally
+            {
+                folder.Delete(true);
+            }
         }
 
         [Fact]

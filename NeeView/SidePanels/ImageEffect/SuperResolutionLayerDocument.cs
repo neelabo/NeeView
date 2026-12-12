@@ -44,6 +44,10 @@ namespace NeeView
             _disposables.Add(SuperResolutionService.Current.SubscribeEffectsChanged(
                 (s, e) => AppDispatcher.BeginInvoke(Update)));
 
+            // A filter failed to compile while a page was made.
+            _disposables.Add(SuperResolutionService.Current.SubscribeCompileErrorsChanged(
+                (s, e) => AppDispatcher.BeginInvoke(Update)));
+
             UpdateCanExecute();
             Update();
         }
@@ -149,8 +153,9 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
-            var filters = SuperResolutionService.Current.Library.Entries
-                .Select(SuperResolutionFilterItem.Create)
+            var service = SuperResolutionService.Current;
+            var filters = service.Library.Entries
+                .Select(e => SuperResolutionFilterItem.Create(e, service.GetError(e) is not null))
                 .ToList();
 
             // Keep an item for a filter that is gone, so the selection does not look empty.
@@ -195,17 +200,19 @@ namespace NeeView
 
         private void UpdateFilterState()
         {
-            var entry = IsFilterEmpty ? null : SuperResolutionService.Current.Library.Find(_layer.EffectId);
+            var service = SuperResolutionService.Current;
+            var entry = IsFilterEmpty ? null : service.Library.Find(_layer.EffectId);
+            var error = entry is null ? null : service.GetError(entry);
 
             if (!IsFilterEmpty && entry is null)
             {
                 StatusMessage = TextResources.GetFormatString("Effect.SuperResolution.NotFound", _layer.EffectId);
                 StatusDetail = null;
             }
-            else if (entry is not null && entry.Effect is null)
+            else if (error is not null)
             {
                 StatusMessage = TextResources.GetString("Effect.SuperResolution.Error");
-                StatusDetail = entry.Error;
+                StatusDetail = error;
             }
             else
             {
@@ -262,9 +269,10 @@ namespace NeeView
         /// </summary>
         public bool IsMissing { get; }
 
-        public static SuperResolutionFilterItem Create(SrEffectEntry entry)
+        /// <param name="hasError">The filter file is broken or does not compile</param>
+        public static SuperResolutionFilterItem Create(SrEffectEntry entry, bool hasError)
         {
-            var name = entry.Effect is null
+            var name = hasError
                 ? entry.DisplayName + " " + TextResources.GetString("Effect.SuperResolution.ErrorSuffix")
                 : entry.DisplayName;
             return new SuperResolutionFilterItem(entry.Id, name, false);

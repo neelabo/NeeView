@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
@@ -52,6 +53,7 @@ namespace NeeView
         private readonly SrShaderCompiler _compiler;
         private readonly SrEffectLibrary _library;
         private readonly Lazy<SrWorker> _worker;
+        private readonly ConditionalWeakTable<SrEffect, string> _compileErrors = new();
         private int _version;
         private bool _disposed;
 
@@ -87,6 +89,12 @@ namespace NeeView
         [Subscribable]
         public event EventHandler? EffectsChanged;
 
+        /// <summary>
+        /// Raised when a filter failed to compile (on the thread that compiled it).
+        /// </summary>
+        [Subscribable]
+        public event EventHandler? CompileErrorsChanged;
+
         public SrEffectLibrary Library => _library;
 
         public SrShaderCompiler Compiler => _compiler;
@@ -106,8 +114,19 @@ namespace NeeView
         {
             _library.SetRoots(_roots());
             _library.Refresh();
+            // Compile again: an unchanged filter keeps its instance, but a file it includes may have been fixed.
+            _compileErrors.Clear();
             Interlocked.Increment(ref _version);
             EffectsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// Why the filter cannot be used: its file error, or the compile error once it has been run; otherwise null.
+        /// </summary>
+        public string? GetError(SrEffectEntry entry)
+        {
+            if (entry.Effect is null) return entry.Error;
+            return _compileErrors.TryGetValue(entry.Effect, out var error) ? error : null;
         }
 
         /// <summary>
@@ -184,13 +203,8 @@ namespace NeeView
             for (int i = layers.Count - 1; i >= 0; i--)
             {
                 token.ThrowIfCancellationRequested();
-                try
+                if (!TryCompile(layers[i].Effect))
                 {
-                    _compiler.CompileEffect(layers[i].Effect);
-                }
-                catch (SrException ex)
-                {
-                    Debug.WriteLine($"SuperResolution: {ex.Message}");
                     layers.RemoveAt(i);
                 }
             }
@@ -198,6 +212,28 @@ namespace NeeView
 
             var output = _worker.Value.Run(ToImage(source), targetWidth, targetHeight, layers, !SuperResolutionPriority.IsPrefetch, token);
             return output is null ? null : ToBitmapSource(output);
+        }
+
+        /// <summary>
+        /// Compiles the filter, or returns false when it does not compile. A failure is remembered
+        /// until <see cref="Refresh"/>, so that a broken filter is not compiled again for every page.
+        /// </summary>
+        private bool TryCompile(SrEffect effect)
+        {
+            if (_compileErrors.TryGetValue(effect, out _)) return false;
+
+            try
+            {
+                _compiler.CompileEffect(effect);
+                return true;
+            }
+            catch (SrException ex)
+            {
+                Debug.WriteLine($"SuperResolution: {ex.Message}");
+                _compileErrors.AddOrUpdate(effect, ex.Message);
+                CompileErrorsChanged?.Invoke(this, EventArgs.Empty);
+                return false;
+            }
         }
 
         private List<SrLayer> ResolveLayers(SuperResolutionConfig config)
