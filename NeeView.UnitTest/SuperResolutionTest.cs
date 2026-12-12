@@ -147,6 +147,44 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
+        public void ConfigDeepCopiesWithObjectMerge()
+        {
+            // Effect profiles copy settings with ObjectMerge: layers and parameters must be copied, not shared.
+            var source = CreateConfig(UpscaleM, "Anime4K/Anime4K_Clamp_Highlights");
+            source.Layers[0].SetParameter("strength", 0.25);
+            source.Layers[1].IsEnabled = false;
+
+            var copy = new SuperResolutionConfig();
+            ObjectMerge.Merge(copy, source);
+
+            Assert.True(copy.IsEnabled);
+            Assert.Equal(2, copy.Layers.Count);
+            Assert.NotSame(source.Layers[0], copy.Layers[0]);
+            Assert.NotSame(source.Layers[0].Parameters[0], copy.Layers[0].Parameters[0]);
+            Assert.Equal(UpscaleM, copy.Layers[0].EffectId);
+            Assert.Equal(0.25, copy.Layers[0].GetParameter("strength"));
+            Assert.False(copy.Layers[1].IsEnabled);
+            Assert.Equal(source.GetEnvironmentHashCode(), copy.GetEnvironmentHashCode());
+            Assert.True(source.Equals(copy));
+
+            copy.Layers[0].SetParameter("strength", 0.75);
+            Assert.Equal(0.25, source.Layers[0].GetParameter("strength"));
+        }
+
+        [Fact]
+        public void ParameterChangeRaisesLayersChanged()
+        {
+            var config = CreateConfig(UpscaleM);
+            config.Layers[0].SetParameter("strength", 0.5);
+            var changes = 0;
+            config.PropertyChanged += (s, e) => { if (e.PropertyName == nameof(SuperResolutionConfig.Layers)) changes++; };
+
+            config.Layers[0].Parameters[0].Value = 0.6;
+
+            Assert.Equal(1, changes);
+        }
+
+        [Fact]
         public void TargetSizeKeepsAspectRatio()
         {
             Assert.Equal((300, 200), SuperResolutionService.GetTargetSize(new Size(300, 0), 150, 100));

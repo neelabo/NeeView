@@ -187,7 +187,7 @@ namespace NeeView
                     Debug.WriteLine($"SuperResolution: skip '{layer.EffectId}': {entry?.Error ?? "not found"}");
                     continue;
                 }
-                layers.Add(new SrLayer(entry.Effect, new Dictionary<string, double>(layer.Parameters)));
+                layers.Add(new SrLayer(entry.Effect, layer.GetParameterDictionary()));
             }
             return layers;
         }
