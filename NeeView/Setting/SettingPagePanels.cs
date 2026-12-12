@@ -1,9 +1,14 @@
-﻿using NeeView.Properties;
+﻿using CommunityToolkit.Mvvm.Input;
+using NeeView.Properties;
 using NeeView.Windows;
 using NeeView.Windows.Property;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
 
 namespace NeeView.Setting
 {
@@ -165,14 +170,97 @@ namespace NeeView.Setting
     /// <summary>
     /// Setting: Effect
     /// </summary>
-    public class SettingPageEffect : SettingPage
+    public partial class SettingPageEffect : SettingPage
     {
+        private readonly TextBlock _shaderCacheSizeText;
+
         public SettingPageEffect() : base(TextResources.GetString("SettingPage.Effect"))
         {
+            this.Items = new List<SettingItem>();
+
             var section = new SettingItemSection(TextResources.GetString("SettingPage.Effect.Visual"));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.ImageDotKeep, nameof(ImageDotKeepConfig.Threshold))));
+            this.Items.Add(section);
 
-            this.Items = new List<SettingItem>() { section };
+            _shaderCacheSizeText = new TextBlock() { TextWrapping = TextWrapping.Wrap };
+            _shaderCacheSizeText.SetResourceReference(TextBlock.ForegroundProperty, "Control.GrayText");
+            UpdateShaderCacheSize();
+
+            section = new SettingItemSection(TextResources.GetString("SettingPage.Effect.SuperResolution"));
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Shader, nameof(ShaderConfig.ShaderFolder), new PropertyMemberElementOptions() { EmptyValue = SaveDataProfile.DefaultShadersFolder }))
+            {
+                IsStretch = true,
+                SubContent = UIElementTools.CreateHyperlink(TextResources.GetString("SettingPage.Effect.SuperResolution.OpenFolder"), OpenShaderFolderCommand),
+            });
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Shader, nameof(ShaderConfig.MaxInputPixels))));
+            section.Children.Add(new SettingItemButton(TextResources.GetString("SettingPage.Effect.SuperResolution.Refresh"), TextResources.GetString("SettingPage.Effect.SuperResolution.RefreshButton"), RefreshShaderListCommand));
+            section.Children.Add(new SettingItemButton(TextResources.GetString("SettingPage.Effect.SuperResolution.CacheClear"), TextResources.GetString("SettingPage.Effect.SuperResolution.CacheClearButton"), ClearShaderCacheCommand)
+            {
+                SubContent = _shaderCacheSizeText,
+            });
+            this.Items.Add(section);
+        }
+
+
+        [RelayCommand]
+        private void OpenShaderFolder()
+        {
+            SuperResolutionService.Current.OpenShaderFolder();
+        }
+
+        [RelayCommand]
+        private void RefreshShaderList()
+        {
+            SuperResolutionService.Current.Refresh();
+        }
+
+        [RelayCommand]
+        private void ClearShaderCache(UIElement? element)
+        {
+            var owner = element is not null ? Window.GetWindow(element) : null;
+
+            var confirmDialog = new MessageDialog(TextResources.GetString("SettingPage.Effect.SuperResolution.CacheClear"), TextResources.GetString("SettingPage.Effect.SuperResolution.CacheClearConfirm"));
+            confirmDialog.Commands.Add(UICommands.OK);
+            confirmDialog.Commands.Add(UICommands.Cancel);
+            if (!confirmDialog.ShowDialog(owner).IsPossible)
+            {
+                return;
+            }
+
+            long clearedSize = 0;
+            var progressDialog = new ProgressDialog(owner);
+            progressDialog.ShowDialog(token => Task.Run(() =>
+            {
+                var service = SuperResolutionService.Current;
+                var oldSize = service.GetCacheSize();
+                service.ClearCache();
+                // Files in use are left behind
+                clearedSize = Math.Max(0, oldSize - service.GetCacheSize());
+            }, token));
+
+            UpdateShaderCacheSize();
+
+            MessageDialog? resultDialog = progressDialog.Result switch
+            {
+                ProgressDialogResult.Completed => new MessageDialog(TextResources.GetString("Message.DeleteSuccess"), TextResources.GetFormatString("SettingPage.Effect.SuperResolution.CacheCleared", ToMegabytes(clearedSize))),
+                ProgressDialogResult.Faulted => new MessageDialog(TextResources.GetString("Message.DeleteFailed"), progressDialog.Exception?.Message ?? ""),
+                _ => null,
+            };
+            resultDialog?.ShowDialog(owner);
+
+            // The window may be left inactive after the dialogs
+            owner?.Activate();
+        }
+
+        private void UpdateShaderCacheSize()
+        {
+            var size = SuperResolutionService.Current.GetCacheSize();
+            _shaderCacheSizeText.Text = TextResources.GetFormatString("SettingPage.Effect.SuperResolution.CacheSize", ToMegabytes(size));
+        }
+
+        private static string ToMegabytes(long bytes)
+        {
+            return (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture);
         }
     }
 }
