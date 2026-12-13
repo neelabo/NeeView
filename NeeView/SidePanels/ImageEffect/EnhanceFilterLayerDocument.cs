@@ -60,7 +60,7 @@ namespace NeeView
         }
 
         /// <summary>
-        /// The filter menu: a submenu per folder, then the filters of the folder (as in Magpie)
+        /// The filter menu: a submenu per folder, then the filters of the folder
         /// </summary>
         [ObservableProperty]
         public partial List<EnhanceFilterMenuNode> FilterMenu { get; private set; } = new();

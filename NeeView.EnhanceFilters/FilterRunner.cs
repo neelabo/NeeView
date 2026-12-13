@@ -12,7 +12,7 @@ using Vortice.DXGI;
 namespace NeeView.EnhanceFilters
 {
     /// <summary>
-    /// Runs a chain of effect layers on an image (DESIGN.md §4.4, FORMAT.md §7–§9).
+    /// Runs a chain of effect layers on an image.
     /// </summary>
     /// <remarks>
     /// <see cref="Run"/> uses the device and must not be called from two threads at once.
@@ -93,7 +93,7 @@ namespace NeeView.EnhanceFilters
         /// <param name="targetHeight">Final target height (TARGET_HEIGHT).</param>
         /// <returns>The result, or null when no layer ran (every //!WHEN was false).</returns>
         /// <exception cref="FilterException">An effect failed.</exception>
-        /// <exception cref="GpuDeviceLostException">The device was removed; create a new one.</exception>
+        /// <exception cref="GpuDeviceLostException">The device was removed; the caller must create a new device.</exception>
         public FilterImage? Run(FilterImage image, int targetWidth, int targetHeight, IReadOnlyList<FilterLayer> layers, CancellationToken token = default)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -229,7 +229,7 @@ namespace NeeView.EnhanceFilters
         }
 
         /// <summary>
-        /// Expression variables of a layer (FORMAT.md §3), including the size of its OUTPUT.
+        /// Expression variables of a layer, including the size of its OUTPUT.
         /// </summary>
         private static Dictionary<string, double> CreateVariables(FilterEffect effect, int inputWidth, int inputHeight, int targetWidth, int targetHeight, int sourceWidth, int sourceHeight)
         {

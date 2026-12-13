@@ -216,14 +216,7 @@ namespace NeeView
             // convert stream to raw size BitmapImage using default decoder
             BitmapSource bitmap = DefaultBitmapFactory.Create(stream, info, Size.Empty, token);
 
-            return CreateTiffStream(bitmap);
-        }
-
-        /// <summary>
-        /// convert bitmap to uncompressed TIFF stream (input for MagicScaler)
-        /// </summary>
-        private static MemoryStream CreateTiffStream(BitmapSource bitmap)
-        {
+            // convert bitmap to TIFF stream
             var encoder = new TiffBitmapEncoder() { Compression = TiffCompressOption.None };
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
             var ms = new MemoryStream();

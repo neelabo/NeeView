@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace NeeView.EnhanceFilters
 {
     /// <summary>
-    /// Parses NeeView effect files (FORMAT.md v1).
+    /// Parses NeeView effect files (format version 1).
     /// </summary>
     public static partial class FilterParser
     {
@@ -201,7 +201,7 @@ namespace NeeView.EnhanceFilters
                         when = ParseExpression(d, context);
                         break;
                     case "USE":
-                        // Accepted for Magpie compatibility; every helper is always available.
+                        // Accepted so that ported effects parse unchanged; every helper is always available.
                         break;
                     default:
                         throw context.Error(d.Line, $"unknown directive //!{d.Key} in the file header");
@@ -300,7 +300,7 @@ namespace NeeView.EnhanceFilters
                 {
                     throw context.Error(block.Line, "OUTPUT needs both //!WIDTH and //!HEIGHT, or neither (= target size)");
                 }
-                // No size given: OUTPUT is the target size (FORMAT.md §5).
+                // No size given: OUTPUT is the target size.
                 width ??= FilterExpression.Parse("TARGET_WIDTH");
                 height ??= FilterExpression.Parse("TARGET_HEIGHT");
                 return new FilterTexture(name, width, height, FilterFormats.Default, block.Line);

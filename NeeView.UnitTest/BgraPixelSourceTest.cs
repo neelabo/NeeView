@@ -14,7 +14,7 @@ namespace NeeView.UnitTest
         [Fact]
         public void SameAsResizingThroughAnImageFile()
         {
-            // The earlier path encoded the bitmap as an uncompressed TIFF for MagicScaler.
+            // The result must match resizing the same bitmap read from an image file (an uncompressed TIFF).
             var source = CreateBitmap(97, 61);
             var factory = new MagicScalerBitmapFactory();
             var size = new Size(150, 0);

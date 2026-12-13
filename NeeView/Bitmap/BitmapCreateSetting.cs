@@ -23,7 +23,7 @@ namespace NeeView
         public ProcessImageSettings ProcessImageSettings { get; set; } = ProcessImageSettings.Default;
 
         /// <summary>
-        /// 画質向上フィルター。null の場合は使用しない
+        /// Enhance filters. Not used when null
         /// </summary>
         public ImageEnhanceFilterConfig? ImageEnhanceFilter { get; set; }
     }

@@ -4,7 +4,7 @@ using System.IO;
 namespace NeeView.UnitTest
 {
     /// <summary>
-    /// Compiling effect sources: non-ASCII text, and the macros and types Magpie predefines (FORMAT.md §8).
+    /// Compiling effect sources: non-ASCII text, and the predefined macros (MP_*) and types (MF*) that ported effects use.
     /// </summary>
     public class EnhanceFilterCompileTest
     {
@@ -43,7 +43,7 @@ namespace NeeView.UnitTest
         [Fact]
         public void NonAsciiTextCompiles()
         {
-            // The compiler used to get the length in characters, which cut off the end of such a source.
+            // In UTF-8 this source has more bytes than characters: all of it must reach the compiler.
             CompileAll(Header + PsPass + """
                 // 中文註解：這一行會讓 UTF-8 的位元組數多於字元數。
                 // 日本語のコメントと記号 ×÷→
@@ -51,7 +51,7 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void MagpieMacrosHaveThePassValues()
+        public void PredefinedMacrosHaveThePassValues()
         {
             CompileAll(Header + """
                 //!PASS 1
@@ -61,7 +61,7 @@ namespace NeeView.UnitTest
                 //!NUM_THREADS 64
 
                 #if MP_BLOCK_WIDTH != 16 || MP_BLOCK_HEIGHT != 8 || MP_NUM_THREADS_X != 64 || MP_NUM_THREADS_Y != 1 || MP_NUM_THREADS_Z != 1
-                #error wrong Magpie macros
+                #error wrong predefined macros
                 #endif
 
                 void Pass1(uint2 blockStart, uint3 threadId)

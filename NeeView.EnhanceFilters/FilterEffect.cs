@@ -3,7 +3,7 @@
 namespace NeeView.EnhanceFilters
 {
     /// <summary>
-    /// A parsed NeeView effect file (FORMAT.md v1).
+    /// A parsed NeeView effect file (format version 1).
     /// </summary>
     public sealed class FilterEffect
     {

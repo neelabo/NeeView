@@ -5,7 +5,7 @@ using System.Globalization;
 namespace NeeView.EnhanceFilters
 {
     /// <summary>
-    /// C-like expression used by //!WIDTH, //!HEIGHT and //!WHEN (FORMAT.md §3).
+    /// C-like expression used by //!WIDTH, //!HEIGHT and //!WHEN.
     /// </summary>
     /// <remarks>
     /// Numbers, variables, + - * /, comparisons, &amp;&amp; || !, parentheses and min/max/floor/ceil/round.

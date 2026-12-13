@@ -95,8 +95,8 @@ namespace NeeView.UnitTest
         [Fact]
         public void TexturesAreReusedAcrossRuns()
         {
-            // A texture per pass used to be created and released on every run; the released ones were
-            // only destroyed later, so memory grew by a whole run per page.
+            // Textures come from a pool: a second run at the same size creates none, so released textures
+            // do not pile up from page to page.
             var effect = _service.Library.Find(UpscaleM)!.Effect!;
             using var device = GpuDevice.Create();
             using var runner = new FilterRunner(device, _service.Compiler);

@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace NeeView.EnhanceFilters
 {
     /// <summary>
-    /// Builds the complete HLSL source that is compiled for one pass (FORMAT.md §1, §8).
+    /// Builds the complete HLSL source that is compiled for one pass.
     /// </summary>
     /// <remarks>
     /// Order: prelude, parameter cbuffer, texture and sampler declarations, //!COMMON blocks,
@@ -103,7 +103,7 @@ namespace NeeView.EnhanceFilters
             var sb = new StringBuilder();
             sb.AppendLine("#line 1 \"NeeView prelude\"");
 
-            // Macros Magpie predefines (FORMAT.md §8), so that ported effects compile unchanged.
+            // Predefined macros (MP_*) that ported effects use, so that they compile unchanged.
             if (effect.Fp16)
             {
                 sb.AppendLine("#define MP_FP16");

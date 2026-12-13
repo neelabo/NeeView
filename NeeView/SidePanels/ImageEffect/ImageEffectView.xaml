@@ -172,7 +172,7 @@
 
                                         <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center" Width="22" TabIndex="1" />
 
-                                        <!-- Looks like a ComboBox; opens a menu with a submenu per folder (as in Magpie) -->
+                                        <!-- Looks like a ComboBox; opens a menu with a submenu per folder -->
                                         <Grid KeyboardNavigation.TabIndex="2">
                                             <ToggleButton Template="{StaticResource NVComboBoxToggleButton}" FocusVisualStyle="{StaticResource NVFocusVisual}"
                                                           Foreground="{DynamicResource Control.Accent}" Background="{DynamicResource Item.MouseOver.Background}"

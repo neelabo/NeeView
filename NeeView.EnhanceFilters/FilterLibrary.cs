@@ -42,7 +42,7 @@ namespace NeeView.EnhanceFilters
     }
 
     /// <summary>
-    /// Finds effect files (*.hlsl) in a list of folders (DESIGN.md §4.1).
+    /// Finds effect files (*.hlsl) in a list of folders.
     /// </summary>
     /// <remarks>
     /// Folders are given in priority order: an effect in a later folder overrides one with the same

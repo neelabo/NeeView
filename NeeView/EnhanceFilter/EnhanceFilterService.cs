@@ -34,7 +34,7 @@ namespace NeeView
 
 
     /// <summary>
-    /// Enhance filters: filter library, compile cache and GPU worker (DESIGN.md §4).
+    /// Enhance filters: filter library, compile cache and GPU worker.
     /// </summary>
     public sealed partial class EnhanceFilterService : IDisposable
     {
@@ -177,8 +177,8 @@ namespace NeeView
         /// True when at least one enabled layer would run for a picture of this size.
         /// </summary>
         /// <remarks>
-        /// Whether a filter runs is decided by the filter itself (its //!WHEN), as in mpv: there is no
-        /// rule of NeeView's own such as "only when upscaling".
+        /// Whether a filter runs is decided by the filter itself (its //!WHEN): there is no rule of
+        /// NeeView's own such as "only when upscaling".
         /// </remarks>
         /// <param name="size">The requested picture size (a zero width or height keeps the aspect ratio; empty = the source size)</param>
         /// <param name="sourceSize">The image size, with the EXIF orientation applied</param>

@@ -3,16 +3,16 @@
 namespace NeeView.UnitTest
 {
     /// <summary>
-    /// The filter menu of an enhance filter layer: a submenu per folder, as in Magpie.
+    /// The filter menu of an enhance filter layer: a submenu per folder.
     /// </summary>
     public class EnhanceFilterMenuTest
     {
         [Fact]
         public void FoldersFirstThenFilesSortedByName()
         {
-            var menu = Build(null, "Lanczos", "CuNNy/CuNNy-8x32-NVL", "Anime4K/Anime4K_Upscale_CNN_x2_M", "Bicubic", "Anime4K/Anime4K_Clamp_Highlights", "CuNNy/CuNNy-4x16-NVL");
+            var menu = Build(null, "Lanczos", "Extra/Filter-8x32", "Anime4K/Anime4K_Upscale_CNN_x2_M", "Bicubic", "Anime4K/Anime4K_Clamp_Highlights", "Extra/Filter-4x16");
 
-            Assert.Equal(new[] { "Anime4K", "CuNNy", "Bicubic", "Lanczos" }, menu.Select(e => e.Name));
+            Assert.Equal(new[] { "Anime4K", "Extra", "Bicubic", "Lanczos" }, menu.Select(e => e.Name));
             Assert.True(menu[0].IsFolder);
             Assert.True(menu[1].IsFolder);
             Assert.False(menu[2].IsFolder);
@@ -20,19 +20,19 @@ namespace NeeView.UnitTest
             Assert.Equal("Bicubic", menu[2].Id);
 
             Assert.Equal(new[] { "Anime4K_Clamp_Highlights", "Anime4K_Upscale_CNN_x2_M" }, menu[0].Children!.Select(e => e.Name));
-            Assert.Equal(new[] { "CuNNy/CuNNy-4x16-NVL", "CuNNy/CuNNy-8x32-NVL" }, menu[1].Children!.Select(e => e.Id));
+            Assert.Equal(new[] { "Extra/Filter-4x16", "Extra/Filter-8x32" }, menu[1].Children!.Select(e => e.Id));
         }
 
         [Fact]
         public void NestedFoldersAndCaseInsensitiveGrouping()
         {
-            var menu = Build(null, "FSR/Sub/FSR_EASU", "FSR/FSR_RCAS", "fsr/Extra");
+            var menu = Build(null, "Group/Sub/Filter_A", "Group/Filter_C", "group/Filter_B");
 
-            var fsr = Assert.Single(menu);
-            Assert.Equal("FSR", fsr.Name);
-            Assert.Equal(new[] { "Sub", "Extra", "FSR_RCAS" }, fsr.Children!.Select(e => e.Name));
-            var easu = Assert.Single(fsr.Children![0].Children!);
-            Assert.Equal("FSR/Sub/FSR_EASU", easu.Id);
+            var group = Assert.Single(menu);
+            Assert.Equal("Group", group.Name);
+            Assert.Equal(new[] { "Sub", "Filter_B", "Filter_C" }, group.Children!.Select(e => e.Name));
+            var nested = Assert.Single(group.Children![0].Children!);
+            Assert.Equal("Group/Sub/Filter_A", nested.Id);
         }
 
         [Fact]

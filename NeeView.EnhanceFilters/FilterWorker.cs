@@ -5,7 +5,7 @@ using System.Threading;
 namespace NeeView.EnhanceFilters
 {
     /// <summary>
-    /// Runs filter chains on a dedicated thread that owns the D3D11 device (DESIGN.md §4.4).
+    /// Runs filter chains on a dedicated thread that owns the D3D11 device.
     /// </summary>
     /// <remarks>
     /// The device is created on first use and recreated after it is lost. High-priority jobs
