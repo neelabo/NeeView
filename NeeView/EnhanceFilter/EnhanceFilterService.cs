@@ -124,9 +124,11 @@ namespace NeeView
         /// <summary>
         /// Why the filter cannot be used: its file error, or the compile error once it has been run; otherwise null.
         /// </summary>
+        /// <remarks>Does not parse the filter: a filter that has not been used yet only reports header errors.</remarks>
         public string? GetError(FilterEntry entry)
         {
-            if (entry.Effect is null) return entry.Error;
+            if (entry.Error is not null) return entry.Error;
+            if (!entry.IsLoaded || entry.Effect is null) return null;
             return _compileErrors.TryGetValue(entry.Effect, out var error) ? error : null;
         }
 

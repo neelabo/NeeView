@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace NeeView.EnhanceFilters
 {
@@ -10,6 +11,14 @@ namespace NeeView.EnhanceFilters
     /// </summary>
     public sealed class FilterEntry
     {
+        private readonly object _lock = new();
+        private FilterEffect? _effect;
+        private string? _error;
+        private volatile bool _loaded;
+
+        /// <summary>
+        /// An entry whose effect is already known: parsed, or failed with <paramref name="error"/>.
+        /// </summary>
         public FilterEntry(string id, string path, string root, DateTime lastWriteTime, long length, FilterEffect? effect, string? error)
         {
             Id = id;
@@ -17,8 +26,23 @@ namespace NeeView.EnhanceFilters
             Root = root;
             LastWriteTime = lastWriteTime;
             Length = length;
-            Effect = effect;
-            Error = error;
+            Description = effect?.Description;
+            _effect = effect;
+            _error = error;
+            _loaded = true;
+        }
+
+        /// <summary>
+        /// An entry known from its file header only: the whole file is parsed on the first use of <see cref="Effect"/>.
+        /// </summary>
+        public FilterEntry(string id, string path, string root, DateTime lastWriteTime, long length, FilterHeader header)
+        {
+            Id = id;
+            Path = path;
+            Root = root;
+            LastWriteTime = lastWriteTime;
+            Length = length;
+            Description = header.Description;
         }
 
         /// <summary>Path relative to its folder, without extension, with '/' separators (e.g. "Anime4K/Anime4K_Upscale_CNN_x2_M").</summary>
@@ -32,13 +56,52 @@ namespace NeeView.EnhanceFilters
         public DateTime LastWriteTime { get; }
         public long Length { get; }
 
-        /// <summary>The parsed effect, or null when the file has an error.</summary>
-        public FilterEffect? Effect { get; }
+        /// <summary>//!DESC of the file, or null.</summary>
+        public string? Description { get; }
 
-        /// <summary>Parse error, or null.</summary>
-        public string? Error { get; }
+        /// <summary>
+        /// The parsed effect, or null when the file has an error. The file is parsed on first use.
+        /// </summary>
+        public FilterEffect? Effect
+        {
+            get
+            {
+                Load();
+                return _effect;
+            }
+        }
 
-        public string DisplayName => Effect?.Description ?? System.IO.Path.GetFileNameWithoutExtension(Path);
+        /// <summary>
+        /// Error of the file found so far, or null. Before <see cref="Effect"/> is first used, only the header has been checked.
+        /// </summary>
+        public string? Error => Volatile.Read(ref _error);
+
+        /// <summary>True once the whole file has been parsed (or failed).</summary>
+        public bool IsLoaded => _loaded;
+
+        public string DisplayName => Description ?? System.IO.Path.GetFileNameWithoutExtension(Path);
+
+        private void Load()
+        {
+            if (_loaded) return;
+            lock (_lock)
+            {
+                if (_loaded) return;
+                try
+                {
+                    _effect = FilterParser.ParseFile(Path);
+                }
+                catch (FilterException ex)
+                {
+                    Volatile.Write(ref _error, ex.Message);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    Volatile.Write(ref _error, ex.Message);
+                }
+                _loaded = true;
+            }
+        }
     }
 
     /// <summary>
@@ -46,8 +109,9 @@ namespace NeeView.EnhanceFilters
     /// </summary>
     /// <remarks>
     /// Folders are given in priority order: an effect in a later folder overrides one with the same
-    /// ID in an earlier folder (bundled folder first, user folder last). Files whose time stamp and
-    /// size did not change since the last scan are not parsed again. Thread-safe.
+    /// ID in an earlier folder (bundled folder first, user folder last). A scan reads only the file
+    /// headers; an effect is parsed when it is first used (<see cref="FilterEntry.Effect"/>). Files whose
+    /// time stamp and size did not change since the last scan keep their entry. Thread-safe.
     /// </remarks>
     public sealed class FilterLibrary
     {
@@ -145,21 +209,22 @@ namespace NeeView.EnhanceFilters
                         continue;
                     }
 
-                    FilterEffect? effect = null;
-                    string? error = null;
+                    // Only the header: the rest is parsed when the effect is used.
+                    FilterEntry entry;
                     try
                     {
-                        effect = FilterParser.ParseFile(info.FullName);
+                        var header = FilterParser.ReadHeader(info.FullName);
+                        entry = new FilterEntry(id, info.FullName, root, info.LastWriteTimeUtc, info.Length, header);
                     }
                     catch (FilterException ex)
                     {
-                        error = ex.Message;
+                        entry = new FilterEntry(id, info.FullName, root, info.LastWriteTimeUtc, info.Length, null, ex.Message);
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
-                        error = ex.Message;
+                        entry = new FilterEntry(id, info.FullName, root, info.LastWriteTimeUtc, info.Length, null, ex.Message);
                     }
-                    entries[id] = new FilterEntry(id, info.FullName, root, info.LastWriteTimeUtc, info.Length, effect, error);
+                    entries[id] = entry;
                 }
             }
             _entries = entries;

@@ -58,6 +58,12 @@ namespace NeeView.EnhanceFilters
         }
     }
 
+    /// <summary>
+    /// What <see cref="FilterParser.ReadHeader"/> reads: the file header only.
+    /// </summary>
+    /// <param name="Description">//!DESC of the file, or null.</param>
+    public sealed record class FilterHeader(string? Description);
+
     public enum FilterParameterType
     {
         Float,

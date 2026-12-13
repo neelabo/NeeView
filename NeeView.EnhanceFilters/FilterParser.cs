@@ -44,6 +44,34 @@ namespace NeeView.EnhanceFilters
             return Parse(File.ReadAllText(fullPath), fullPath);
         }
 
+        /// <summary>
+        /// Reads and checks only the file header, up to the first block after it, so that an effect can be
+        /// listed without reading its code (which can be very large). <see cref="ParseFile"/> checks the rest.
+        /// </summary>
+        public static FilterHeader ReadHeader(string path)
+        {
+            var fullPath = Path.GetFullPath(path);
+            var context = new Context(fullPath);
+            var lines = new List<string>();
+            using (var reader = new StreamReader(fullPath, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+            {
+                string? line;
+                while ((line = reader.ReadLine()) is not null)
+                {
+                    if (lines.Count > 0)
+                    {
+                        var m = DirectiveRegex().Match(line.TrimEnd());
+                        if (m.Success && m.Groups[1].Value != "NEEVIEW" && s_blockKinds.Contains(m.Groups[1].Value)) break;
+                    }
+                    lines.Add(line);
+                }
+            }
+
+            var blocks = SplitBlocks(string.Join("\n", lines), context);
+            ParseHeader(blocks[0], context, out var description, out _, out _);
+            return new FilterHeader(description);
+        }
+
         public static FilterEffect Parse(string text, string path)
         {
             var context = new Context(path);
