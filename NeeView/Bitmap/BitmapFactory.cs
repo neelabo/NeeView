@@ -1,4 +1,5 @@
-﻿using System;
+﻿using NeeView.SuperResolution;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -91,10 +92,10 @@ namespace NeeView
         {
             Debug.Assert(setting.SuperResolution is not null);
 
-            BitmapSource? bitmap;
+            SrImage? bitmap;
             try
             {
-                bitmap = SuperResolutionService.Current.TryCreate(stream, info, size, setting.SuperResolution, token);
+                bitmap = SuperResolutionService.Current.TryRun(stream, info, size, setting.SuperResolution, token);
             }
             catch (OperationCanceledException)
             {
@@ -117,14 +118,14 @@ namespace NeeView
             }
 
             // The filters may stop short of or overshoot the target (e.g. x2 steps). With the resize
-            // filter, fit it exactly with MagicScaler; otherwise the view scales it like any image.
-            var (targetWidth, targetHeight) = SuperResolutionService.GetTargetSize(size, bitmap.PixelWidth, bitmap.PixelHeight);
-            if (setting.Mode == BitmapCreateMode.HighQuality && (bitmap.PixelWidth != targetWidth || bitmap.PixelHeight != targetHeight))
+            // filter, fit it exactly with MagicScaler (from the pixels: no image file in between);
+            // otherwise the view scales it like any image.
+            var (targetWidth, targetHeight) = SuperResolutionService.GetTargetSize(size, bitmap.Width, bitmap.Height);
+            if (setting.Mode == BitmapCreateMode.HighQuality && (bitmap.Width != targetWidth || bitmap.Height != targetHeight))
             {
-                using var ms = CreateTiffStream(bitmap);
-                return _magicScaler.Create(ms, null, size, setting.ProcessImageSettings);
+                return _magicScaler.Create(new BgraPixelSource(bitmap.Pixels, bitmap.Width, bitmap.Height, bitmap.Stride), size, setting.ProcessImageSettings);
             }
-            return bitmap;
+            return SuperResolutionService.ToBitmapSource(bitmap);
         }
 
         /// <summary>

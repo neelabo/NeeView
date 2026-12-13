@@ -196,6 +196,16 @@ namespace NeeView
         /// filters do not apply (no layer runs at this size, image too large, no usable layer).</returns>
         public BitmapSource? TryCreate(Stream stream, BitmapInfo? info, Size size, SuperResolutionConfig config, CancellationToken token)
         {
+            var output = TryRun(stream, info, size, config, token);
+            return output is null ? null : ToBitmapSource(output);
+        }
+
+        /// <summary>
+        /// Same as <see cref="TryCreate"/>, but returns the result as BGRA pixels, so that a caller that
+        /// resizes it further does not need a bitmap of the full result first.
+        /// </summary>
+        public SrImage? TryRun(Stream stream, BitmapInfo? info, Size size, SuperResolutionConfig config, CancellationToken token)
+        {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!config.IsActive) return null;
 
@@ -228,8 +238,7 @@ namespace NeeView
                 layers.Remove(failed);
             }
 
-            var output = _worker.Value.Run(ToImage(source), targetWidth, targetHeight, selected, !SuperResolutionPriority.IsPrefetch, token);
-            return output is null ? null : ToBitmapSource(output);
+            return _worker.Value.Run(ToImage(source), targetWidth, targetHeight, selected, !SuperResolutionPriority.IsPrefetch, token);
         }
 
         /// <summary>
@@ -287,7 +296,7 @@ namespace NeeView
             return new SrImage(bgra.PixelWidth, bgra.PixelHeight, pixels);
         }
 
-        private static BitmapSource ToBitmapSource(SrImage image)
+        public static BitmapSource ToBitmapSource(SrImage image)
         {
             var bitmap = BitmapSource.Create(image.Width, image.Height, 96.0, 96.0, PixelFormats.Bgra32, null, image.Pixels, image.Stride);
             bitmap.Freeze();

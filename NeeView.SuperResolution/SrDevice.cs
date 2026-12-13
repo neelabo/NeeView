@@ -111,17 +111,7 @@ namespace NeeView.SuperResolution
             var bind = BindFlags.ShaderResource | (unorderedAccess ? BindFlags.UnorderedAccess : BindFlags.None);
             var desc = new Texture2DDescription(format, (uint)width, (uint)height, 1, 1, bind);
             var texture = Device.CreateTexture2D(desc);
-            return new SrGpuTexture(this, texture, width, height, unorderedAccess);
-        }
-
-        internal unsafe SrGpuTexture CreateTexture(SrImage image)
-        {
-            var desc = new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)image.Width, (uint)image.Height, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable);
-            fixed (byte* p = image.Pixels)
-            {
-                var texture = Device.CreateTexture2D(desc, new SubresourceData(p, (uint)image.Stride));
-                return new SrGpuTexture(this, texture, image.Width, image.Height, false);
-            }
+            return new SrGpuTexture(this, texture, width, height, format, unorderedAccess);
         }
 
         /// <summary>
@@ -158,11 +148,12 @@ namespace NeeView.SuperResolution
     /// </summary>
     internal sealed class SrGpuTexture : IDisposable
     {
-        public SrGpuTexture(SrDevice device, ID3D11Texture2D texture, int width, int height, bool unorderedAccess)
+        public SrGpuTexture(SrDevice device, ID3D11Texture2D texture, int width, int height, Format format, bool unorderedAccess)
         {
             Texture = texture;
             Width = width;
             Height = height;
+            Format = format;
             Srv = device.Device.CreateShaderResourceView(texture);
             Uav = unorderedAccess ? device.Device.CreateUnorderedAccessView(texture) : null;
         }
@@ -172,6 +163,13 @@ namespace NeeView.SuperResolution
         public ID3D11UnorderedAccessView? Uav { get; }
         public int Width { get; }
         public int Height { get; }
+        public Format Format { get; }
+
+        /// <summary>The pool key: textures with the same key are interchangeable.</summary>
+        public (int, int, Format, bool) Key => (Width, Height, Format, Uav is not null);
+
+        /// <summary>Number of the last run that used the texture (texture pool bookkeeping).</summary>
+        public int LastRun { get; set; }
 
         public void Dispose()
         {

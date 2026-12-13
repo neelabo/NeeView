@@ -46,6 +46,14 @@ namespace NeeView.SuperResolution
         private readonly SrShaderCompiler _compiler;
         private readonly ID3D11Buffer _constants;
         private readonly ID3D11Buffer _packConstants;
+
+        // Textures are reused across passes and runs instead of being created for every pass: a
+        // released Direct3D resource is only destroyed when the context is flushed, so creating a
+        // texture per pass made every run hold all of them (gigabytes for a large model).
+        private readonly Dictionary<(int, int, Format, bool), Stack<SrGpuTexture>> _pool = new();
+        private readonly Dictionary<(int, int), ID3D11Texture2D> _staging = new();
+        private readonly HashSet<(int, int)> _stagingUsed = new();
+        private int _run;
         private bool _disposed;
 
 
@@ -62,6 +70,12 @@ namespace NeeView.SuperResolution
 
         /// <summary>Number of passes executed by the last <see cref="Run"/>.</summary>
         public int LastPassCount { get; private set; }
+
+        /// <summary>Number of textures the last <see cref="Run"/> had to create (the others came from the pool).</summary>
+        public int LastCreatedTextureCount { get; private set; }
+
+        /// <summary>Number of textures kept for the next run.</summary>
+        public int PooledTextureCount => _pool.Values.Sum(e => e.Count);
 
 
         /// <summary>
@@ -85,6 +99,8 @@ namespace NeeView.SuperResolution
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (targetWidth <= 0 || targetHeight <= 0) throw new ArgumentOutOfRangeException(nameof(targetWidth));
 
+            _run++;
+            LastCreatedTextureCount = 0;
             try
             {
                 return RunCore(image, targetWidth, targetHeight, layers, token);
@@ -104,7 +120,86 @@ namespace NeeView.SuperResolution
             finally
             {
                 _device.Context.ClearState();
+                TrimPool();
+                // Released resources are destroyed only when the context is flushed.
+                _device.Context.Flush();
             }
+        }
+
+        /// <summary>
+        /// A texture from the pool, or a new one.
+        /// </summary>
+        private SrGpuTexture Rent(int width, int height, Format format, bool unorderedAccess)
+        {
+            SrGpuTexture texture;
+            if (_pool.TryGetValue((width, height, format, unorderedAccess), out var stack) && stack.Count > 0)
+            {
+                texture = stack.Pop();
+            }
+            else
+            {
+                texture = _device.CreateTexture(width, height, format, unorderedAccess);
+                LastCreatedTextureCount++;
+            }
+            texture.LastRun = _run;
+            return texture;
+        }
+
+        private void Return(SrGpuTexture texture)
+        {
+            if (!_pool.TryGetValue(texture.Key, out var stack))
+            {
+                stack = new Stack<SrGpuTexture>();
+                _pool.Add(texture.Key, stack);
+            }
+            stack.Push(texture);
+        }
+
+        /// <summary>
+        /// Keeps what the last run used (the next page is usually the same size) and destroys the rest.
+        /// </summary>
+        private void TrimPool()
+        {
+            foreach (var key in _pool.Keys.ToList())
+            {
+                var kept = _pool[key].Where(e => e.LastRun == _run).ToList();
+                foreach (var texture in _pool[key].Where(e => e.LastRun != _run)) texture.Dispose();
+                if (kept.Count == 0)
+                {
+                    _pool.Remove(key);
+                }
+                else
+                {
+                    _pool[key] = new Stack<SrGpuTexture>(kept);
+                }
+            }
+            foreach (var key in _staging.Keys.Where(e => !_stagingUsed.Contains(e)).ToList())
+            {
+                _staging[key].Dispose();
+                _staging.Remove(key);
+            }
+            _stagingUsed.Clear();
+        }
+
+        private void DisposePool()
+        {
+            foreach (var texture in _pool.Values.SelectMany(e => e)) texture.Dispose();
+            _pool.Clear();
+            foreach (var staging in _staging.Values) staging.Dispose();
+            _staging.Clear();
+        }
+
+        private SrGpuTexture Upload(SrImage image)
+        {
+            var texture = Rent(image.Width, image.Height, Format.B8G8R8A8_UNorm, false);
+            unsafe
+            {
+                fixed (byte* p = image.Pixels)
+                {
+                    _device.Context.UpdateSubresource(texture.Texture, 0, null, (nint)p, (uint)image.Stride, 0);
+                }
+            }
+            return texture;
         }
 
 
@@ -180,14 +275,15 @@ namespace NeeView.SuperResolution
                 return texture;
             }
 
+            // Back to the pool: later passes of this run (and the next run) reuse it.
             void Release(SrGpuTexture texture)
             {
-                if (live.Remove(texture)) texture.Dispose();
+                if (live.Remove(texture)) Return(texture);
             }
 
             try
             {
-                var input = Track(_device.CreateTexture(image));
+                var input = Track(Upload(image));
                 var current = input;
                 var deferredWork = new List<(LayerState State, SrPass Pass)>();
                 bool anyLayer = false;
@@ -235,7 +331,7 @@ namespace NeeView.SuperResolution
                                 var width = isOutput ? outputWidth : CheckSize(desc.Width!.EvaluateSize(vars), effect, name);
                                 var height = isOutput ? outputHeight : CheckSize(desc.Height!.EvaluateSize(vars), effect, name);
                                 var format = isOutput ? Format.R16G16B16A16_Float : SrFormats.ToDxgi(desc.Format);
-                                state.Textures[name] = Track(_device.CreateTexture(width, height, format, true));
+                                state.Textures[name] = Track(Rent(width, height, format, true));
                             }
                             wroteOutput |= name == SrEffect.OutputName;
                         }
@@ -282,7 +378,7 @@ namespace NeeView.SuperResolution
                     token.ThrowIfCancellationRequested();
                     var effect = state.Layer.Effect;
                     var bytecodes = Prepare(effect);
-                    var result = Track(_device.CreateTexture(current.Width, current.Height, Format.R16G16B16A16_Float, true));
+                    var result = Track(Rent(current.Width, current.Height, Format.R16G16B16A16_Float, true));
                     state.Textures[SrEffect.InputName] = current;
                     state.Textures[SrEffect.OutputName] = result;
                     Dispatch(effect, pass, bytecodes[pass.Number - 1], state, current.Width, current.Height, current.Width, current.Height, targetWidth, targetHeight, image);
@@ -302,7 +398,7 @@ namespace NeeView.SuperResolution
             finally
             {
                 foreach (var state in states) state.Release(Release);
-                foreach (var texture in live) texture.Dispose();
+                foreach (var texture in live) Return(texture);
                 live.Clear();
             }
         }
@@ -386,9 +482,21 @@ namespace NeeView.SuperResolution
 
         private SrImage Pack(SrGpuTexture color, SrGpuTexture alphaSource)
         {
-            var context = _device.Context;
             var bytecode = _compiler.GetBytecode(PackSource, "NeeView pack");
-            using var target = _device.CreateTexture(color.Width, color.Height, Format.R8G8B8A8_UNorm, true);
+            var target = Rent(color.Width, color.Height, Format.R8G8B8A8_UNorm, true);
+            try
+            {
+                return PackCore(color, alphaSource, bytecode, target);
+            }
+            finally
+            {
+                Return(target);
+            }
+        }
+
+        private SrImage PackCore(SrGpuTexture color, SrGpuTexture alphaSource, byte[] bytecode, SrGpuTexture target)
+        {
+            var context = _device.Context;
 
             var constants = new PackConstants
             {
@@ -407,9 +515,15 @@ namespace NeeView.SuperResolution
             context.CSSetShaderResources(0, new ID3D11ShaderResourceView[2]);
             context.CSSetUnorderedAccessViews(0, new ID3D11UnorderedAccessView[1]);
 
-            var desc = new Texture2DDescription(Format.R8G8B8A8_UNorm, (uint)color.Width, (uint)color.Height, 1, 1,
-                BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read);
-            using var staging = _device.Device.CreateTexture2D(desc);
+            var key = (color.Width, color.Height);
+            if (!_staging.TryGetValue(key, out var staging))
+            {
+                var desc = new Texture2DDescription(Format.R8G8B8A8_UNorm, (uint)color.Width, (uint)color.Height, 1, 1,
+                    BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read);
+                staging = _device.Device.CreateTexture2D(desc);
+                _staging.Add(key, staging);
+            }
+            _stagingUsed.Add(key);
             context.CopyResource(staging, target.Texture);
 
             var pixels = new byte[color.Width * color.Height * 4];
@@ -467,6 +581,7 @@ namespace NeeView.SuperResolution
         {
             if (_disposed) return;
             _disposed = true;
+            DisposePool();
             _constants.Dispose();
             _packConstants.Dispose();
         }

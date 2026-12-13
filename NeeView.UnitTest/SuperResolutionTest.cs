@@ -93,6 +93,33 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
+        public void TexturesAreReusedAcrossRuns()
+        {
+            // A texture per pass used to be created and released on every run; the released ones were
+            // only destroyed later, so memory grew by a whole run per page.
+            var effect = _service.Library.Find(UpscaleM)!.Effect!;
+            using var device = SrDevice.Create();
+            using var runner = new SrRunner(device, _service.Compiler);
+            var image = Decode(CreateTestPng(96, 64));
+
+            var first = runner.Run(image, 192, 128, [new SrLayer(effect)])!;
+            Assert.True(runner.LastCreatedTextureCount > 0);
+            var pooled = runner.PooledTextureCount;
+            Assert.Equal(runner.LastCreatedTextureCount, pooled);
+
+            // Same size again: nothing new, and the same result.
+            var second = runner.Run(image, 192, 128, [new SrLayer(effect)])!;
+            Assert.Equal(0, runner.LastCreatedTextureCount);
+            Assert.Equal(pooled, runner.PooledTextureCount);
+            Assert.Equal(first.Pixels, second.Pixels);
+
+            // Another size: the textures of the first size are let go.
+            runner.Run(Decode(CreateTestPng(80, 60)), 160, 120, [new SrLayer(effect)]);
+            runner.Run(image, 192, 128, [new SrLayer(effect)]);
+            Assert.True(runner.LastCreatedTextureCount > 0);
+        }
+
+        [Fact]
         public void ModeBHighQualityLandsOnTarget()
         {
             // 1.5x: Upscale VL (x2), then AutoDownscalePre_x2 shrinks to the target; Upscale M is skipped.

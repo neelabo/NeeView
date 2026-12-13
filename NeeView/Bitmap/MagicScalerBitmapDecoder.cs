@@ -72,6 +72,42 @@ namespace NeeView
             }
         }
 
+        /// <summary>
+        /// Resizes pixels in memory: no image file is encoded or decoded on the way (see <see cref="BgraPixelSource"/>).
+        /// </summary>
+        public BitmapSource Create(IPixelSource source, Size size, ProcessImageSettings? setting)
+        {
+            setting = CreateSetting(size, ImageMimeTypes.Bmp, setting);
+            using var pipeline = MagicImageProcessor.BuildPipeline(source, setting);
+            var output = pipeline.PixelSource;
+
+            System.Windows.Media.PixelFormat format;
+            int bytesPerPixel;
+            if (output.Format == PixelFormats.Bgra32bpp)
+            {
+                (format, bytesPerPixel) = (System.Windows.Media.PixelFormats.Bgra32, 4);
+            }
+            else if (output.Format == PixelFormats.Bgr24bpp)
+            {
+                (format, bytesPerPixel) = (System.Windows.Media.PixelFormats.Bgr24, 3);
+            }
+            else if (output.Format == PixelFormats.Grey8bpp)
+            {
+                (format, bytesPerPixel) = (System.Windows.Media.PixelFormats.Gray8, 1);
+            }
+            else
+            {
+                throw new NotSupportedException($"MagicScaler output format {output.Format}");
+            }
+
+            var stride = (output.Width * bytesPerPixel + 3) & ~3;
+            var buffer = new byte[stride * output.Height];
+            output.CopyPixels(new System.Drawing.Rectangle(0, 0, output.Width, output.Height), stride, buffer);
+            var bitmap = BitmapSource.Create(output.Width, output.Height, 96.0, 96.0, format, null, buffer, stride);
+            bitmap.Freeze();
+            return bitmap;
+        }
+
         public void CreateImage(Stream stream, BitmapInfo? info, Stream outStream, Size size, BitmapImageFormat format, int quality, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
