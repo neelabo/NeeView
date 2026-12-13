@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Windows.Input;
 
 namespace NeeView
 {
@@ -18,8 +19,6 @@ namespace NeeView
         private readonly SuperResolutionConfig _config;
         private readonly SuperResolutionLayer _layer;
         private readonly DisposableCollection _disposables = new();
-        private List<SuperResolutionFilterItem> _filters = new();
-        private SuperResolutionFilterItem? _selectedFilter;
         private SrEffect? _parameterSource;
         private bool _disposedValue;
 
@@ -31,8 +30,9 @@ namespace NeeView
             _disposables.Add(layer.SubscribePropertyChanged(nameof(SuperResolutionLayer.IsEnabled),
                 (s, e) => OnPropertyChanged(nameof(IsEnabled))));
 
+            // Deferred: this may run while a menu item of this layer is being clicked.
             _disposables.Add(layer.SubscribePropertyChanged(nameof(SuperResolutionLayer.EffectId),
-                (s, e) => UpdateSelectedFilter()));
+                (s, e) => AppDispatcher.BeginInvoke(Update)));
 
             _disposables.Add(layer.SubscribePropertyChanged(nameof(SuperResolutionLayer.Parameters),
                 (s, e) => UpdateParameterValues()));
@@ -59,18 +59,19 @@ namespace NeeView
             set => _layer.IsEnabled = value;
         }
 
-        public List<SuperResolutionFilterItem> Filters => _filters;
+        /// <summary>
+        /// The filter menu: a submenu per folder, then the filters of the folder (as in Magpie)
+        /// </summary>
+        [ObservableProperty]
+        public partial List<SuperResolutionFilterNode> FilterMenu { get; private set; } = new();
 
-        public SuperResolutionFilterItem? SelectedFilter
-        {
-            get => _selectedFilter;
-            set
-            {
-                // The ComboBox clears its selection while the list is replaced: keep the setting.
-                if (value is null) return;
-                _layer.EffectId = value.Id;
-            }
-        }
+        /// <summary>
+        /// Name of the selected filter, or null when no filter is selected
+        /// </summary>
+        [ObservableProperty]
+        public partial string? FilterName { get; private set; }
+
+        public string FilterId => _layer.EffectId;
 
         public bool IsFilterEmpty => string.IsNullOrEmpty(_layer.EffectId);
 
@@ -147,7 +148,7 @@ namespace NeeView
         }
 
         /// <summary>
-        /// Reads the filter list again
+        /// Reads the filter list again and rebuilds the menu (cheap: also done when the filter changes, for the check mark)
         /// </summary>
         private void Update()
         {
@@ -158,44 +159,14 @@ namespace NeeView
                 .Select(e => SuperResolutionFilterItem.Create(e, service.GetError(e) is not null))
                 .ToList();
 
-            // Keep an item for a filter that is gone, so the selection does not look empty.
-            if (!IsFilterEmpty && !filters.Any(IsCurrentFilter))
-            {
-                filters.Add(SuperResolutionFilterItem.CreateMissing(_layer.EffectId));
-            }
+            FilterMenu = SuperResolutionFilterNode.Build(filters, _layer.EffectId, id => _layer.EffectId = id, NaturalSort.Comparer);
 
-            // Clear the selection before replacing the list. If the ComboBox drops the selection by itself,
-            // it does not take the new item afterwards and stays blank.
-            _selectedFilter = null;
-            OnPropertyChanged(nameof(SelectedFilter));
-            _filters = filters;
-            OnPropertyChanged(nameof(Filters));
-            _selectedFilter = filters.FirstOrDefault(IsCurrentFilter);
-            OnPropertyChanged(nameof(SelectedFilter));
+            var current = filters.FirstOrDefault(e => string.Equals(e.Id, _layer.EffectId, StringComparison.OrdinalIgnoreCase));
+            FilterName = IsFilterEmpty ? null : (current ?? SuperResolutionFilterItem.CreateMissing(_layer.EffectId)).Name;
+            OnPropertyChanged(nameof(FilterId));
             OnPropertyChanged(nameof(IsFilterEmpty));
 
             UpdateFilterState();
-        }
-
-        private void UpdateSelectedFilter()
-        {
-            _selectedFilter = _filters.FirstOrDefault(IsCurrentFilter);
-            OnPropertyChanged(nameof(SelectedFilter));
-            OnPropertyChanged(nameof(IsFilterEmpty));
-
-            UpdateFilterState();
-
-            // Rebuild the list when the new filter is not in it, or a "not found" item is no longer needed.
-            // Deferred because this may run while the ComboBox is changing its selection.
-            if ((_selectedFilter is null && !IsFilterEmpty) || _filters.Any(e => e.IsMissing && e != _selectedFilter))
-            {
-                AppDispatcher.BeginInvoke(Update);
-            }
-        }
-
-        private bool IsCurrentFilter(SuperResolutionFilterItem item)
-        {
-            return string.Equals(item.Id, _layer.EffectId, StringComparison.OrdinalIgnoreCase);
         }
 
         private void UpdateFilterState()
@@ -249,7 +220,81 @@ namespace NeeView
 
 
     /// <summary>
-    /// An item of the filter list of a layer
+    /// An item of the filter menu of a layer: a folder (a submenu) or a filter
+    /// </summary>
+    public class SuperResolutionFilterNode
+    {
+        private SuperResolutionFilterNode(string name, string? id, List<SuperResolutionFilterNode>? children, bool isChecked, ICommand? selectCommand)
+        {
+            Name = name;
+            Id = id;
+            Children = children;
+            IsChecked = isChecked;
+            SelectCommand = selectCommand;
+        }
+
+        public string Name { get; }
+
+        /// <summary>
+        /// Filter ID, or null for a folder
+        /// </summary>
+        public string? Id { get; }
+
+        /// <summary>
+        /// Items of a folder, or null for a filter
+        /// </summary>
+        public List<SuperResolutionFilterNode>? Children { get; }
+
+        public bool IsFolder => Children is not null;
+
+        /// <summary>
+        /// The filter is the selected one
+        /// </summary>
+        public bool IsChecked { get; }
+
+        public ICommand? SelectCommand { get; }
+
+        public override string ToString() => Name;
+
+
+        /// <summary>
+        /// Builds the menu from the filter IDs (relative paths): first a submenu per folder, then the
+        /// filters, each sorted by name. Folders nest as deep as the paths do.
+        /// </summary>
+        /// <param name="selectedId">ID of the selected filter (checked)</param>
+        /// <param name="select">Called with the ID of the filter chosen in the menu</param>
+        public static List<SuperResolutionFilterNode> Build(IEnumerable<SuperResolutionFilterItem> filters, string? selectedId, Action<string> select, IComparer<string> comparer)
+        {
+            var items = filters.Select(e => (Path: e.Id.Split('/'), Item: e)).ToList();
+            return BuildLevel(items, 0, selectedId, select, comparer);
+        }
+
+        private static List<SuperResolutionFilterNode> BuildLevel(List<(string[] Path, SuperResolutionFilterItem Item)> items, int depth, string? selectedId, Action<string> select, IComparer<string> comparer)
+        {
+            var folders = items
+                .Where(e => e.Path.Length > depth + 1)
+                .GroupBy(e => e.Path[depth], StringComparer.OrdinalIgnoreCase)
+                .OrderBy(e => e.Key, comparer)
+                .Select(e => new SuperResolutionFilterNode(e.First().Path[depth], null, BuildLevel(e.ToList(), depth + 1, selectedId, select, comparer), false, null));
+
+            var files = items
+                .Where(e => e.Path.Length == depth + 1)
+                .OrderBy(e => e.Item.Name, comparer)
+                .ThenBy(e => e.Item.Id, StringComparer.OrdinalIgnoreCase)
+                .Select(e =>
+                {
+                    var id = e.Item.Id;
+                    var isChecked = string.Equals(id, selectedId, StringComparison.OrdinalIgnoreCase);
+                    return new SuperResolutionFilterNode(e.Item.Name, id, null, isChecked, new RelayCommand(() => select(id)));
+                });
+
+            return folders.Concat(files).ToList();
+        }
+    }
+
+
+    /// <summary>
+    /// A filter of the library, as shown to the user
     /// </summary>
     public class SuperResolutionFilterItem
     {

@@ -171,14 +171,36 @@
 
                                         <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center" Width="22" TabIndex="1" />
 
+                                        <!-- Looks like a ComboBox; opens a menu with a submenu per folder (as in Magpie) -->
                                         <Grid KeyboardNavigation.TabIndex="2">
-                                            <ComboBox ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" ToolTip="{Binding SelectedFilter.Id}">
-                                                <ComboBox.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <TextBlock Text="{Binding Name}" ToolTip="{Binding Id}" TextTrimming="CharacterEllipsis" />
-                                                    </DataTemplate>
-                                                </ComboBox.ItemTemplate>
-                                            </ComboBox>
+                                            <ToggleButton Template="{StaticResource NVComboBoxToggleButton}" FocusVisualStyle="{StaticResource NVFocusVisual}"
+                                                          Foreground="{DynamicResource Control.Accent}" Background="{DynamicResource Item.MouseOver.Background}"
+                                                          BorderBrush="{DynamicResource Item.MouseOver.Border}" MinHeight="26" ToolTip="{Binding FilterId}">
+                                                <nwc:DropDownMenuBehavior.DropDownMenu>
+                                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}" ItemsSource="{Binding FilterMenu}">
+                                                        <ContextMenu.Resources>
+                                                            <!-- Implicit, so that it applies to the items of the submenus too -->
+                                                            <Style TargetType="{x:Type MenuItem}" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                                                <Setter Property="ItemsSource" Value="{Binding Children}" />
+                                                                <Setter Property="Command" Value="{Binding SelectCommand}" />
+                                                                <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
+                                                                <Setter Property="ToolTip" Value="{Binding Id}" />
+                                                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                                                                <!-- A TextBlock, so that underscores in the names are not taken as access keys -->
+                                                                <Setter Property="HeaderTemplate">
+                                                                    <Setter.Value>
+                                                                        <DataTemplate>
+                                                                            <TextBlock Text="{Binding Name}" />
+                                                                        </DataTemplate>
+                                                                    </Setter.Value>
+                                                                </Setter>
+                                                            </Style>
+                                                        </ContextMenu.Resources>
+                                                    </ContextMenu>
+                                                </nwc:DropDownMenuBehavior.DropDownMenu>
+                                            </ToggleButton>
+                                            <TextBlock Text="{Binding FilterName}" Margin="8,0,24,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Control.Accent}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
                                             <TextBlock Text="{properties:TextBinding Effect.SuperResolution.SelectFilter}" Margin="8,0,24,0" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource Control.GrayText}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"
                                                        Visibility="{Binding IsFilterEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
