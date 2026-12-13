@@ -1,18 +1,18 @@
 ﻿using System.Collections.Generic;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
     /// A parsed NeeView effect file (FORMAT.md v1).
     /// </summary>
-    public sealed class SrEffect
+    public sealed class FilterEffect
     {
         public const string InputName = "INPUT";
         public const string OutputName = "OUTPUT";
 
-        public SrEffect(string path, string? description, bool fp16, SrExpression? when,
-            IReadOnlyList<SrParameter> parameters, IReadOnlyList<SrTexture> textures, IReadOnlyList<SrSampler> samplers,
-            IReadOnlyList<SrCodeBlock> commons, IReadOnlyList<SrPass> passes)
+        public FilterEffect(string path, string? description, bool fp16, FilterExpression? when,
+            IReadOnlyList<FilterParameter> parameters, IReadOnlyList<FilterTexture> textures, IReadOnlyList<FilterSampler> samplers,
+            IReadOnlyList<FilterCodeBlock> commons, IReadOnlyList<FilterPass> passes)
         {
             Path = path;
             Description = description;
@@ -35,20 +35,20 @@ namespace NeeView.SuperResolution
         public bool Fp16 { get; }
 
         /// <summary>//!WHEN, or null when the effect always runs.</summary>
-        public SrExpression? When { get; }
+        public FilterExpression? When { get; }
 
-        public IReadOnlyList<SrParameter> Parameters { get; }
+        public IReadOnlyList<FilterParameter> Parameters { get; }
 
         /// <summary>All textures, INPUT and OUTPUT included, in declaration order.</summary>
-        public IReadOnlyList<SrTexture> Textures { get; }
+        public IReadOnlyList<FilterTexture> Textures { get; }
 
-        public IReadOnlyList<SrSampler> Samplers { get; }
+        public IReadOnlyList<FilterSampler> Samplers { get; }
 
-        public IReadOnlyList<SrCodeBlock> Commons { get; }
+        public IReadOnlyList<FilterCodeBlock> Commons { get; }
 
-        public IReadOnlyList<SrPass> Passes { get; }
+        public IReadOnlyList<FilterPass> Passes { get; }
 
-        public SrTexture GetTexture(string name)
+        public FilterTexture GetTexture(string name)
         {
             foreach (var texture in Textures)
             {
@@ -58,46 +58,46 @@ namespace NeeView.SuperResolution
         }
     }
 
-    public enum SrParameterType
+    public enum FilterParameterType
     {
         Float,
         Int,
     }
 
-    public sealed record class SrParameter(string Name, SrParameterType Type, string Label, double Default, double Min, double Max, double Step);
+    public sealed record class FilterParameter(string Name, FilterParameterType Type, string Label, double Default, double Min, double Max, double Step);
 
     /// <summary>
     /// A //!TEXTURE. Width and Height are null for INPUT (provided by the host).
     /// </summary>
-    public sealed record class SrTexture(string Name, SrExpression? Width, SrExpression? Height, string Format, int Line);
+    public sealed record class FilterTexture(string Name, FilterExpression? Width, FilterExpression? Height, string Format, int Line);
 
-    public enum SrFilter
+    public enum SamplerFilter
     {
         Point,
         Linear,
     }
 
-    public enum SrAddress
+    public enum SamplerAddress
     {
         Clamp,
         Wrap,
     }
 
-    public sealed record class SrSampler(string Name, SrFilter Filter, SrAddress Address);
+    public sealed record class FilterSampler(string Name, SamplerFilter Filter, SamplerAddress Address);
 
     /// <summary>
     /// HLSL code of a block with the 1-based line number of its first line in the source file.
     /// </summary>
-    public sealed record class SrCodeBlock(string Code, int Line);
+    public sealed record class FilterCodeBlock(string Code, int Line);
 
-    public enum SrPassStyle
+    public enum FilterPassStyle
     {
         PS,
         CS,
     }
 
-    public sealed record class SrPass(int Number, string? Description, SrPassStyle Style,
+    public sealed record class FilterPass(int Number, string? Description, FilterPassStyle Style,
         IReadOnlyList<string> Inputs, IReadOnlyList<string> Outputs,
         int BlockWidth, int BlockHeight, int ThreadsX, int ThreadsY, int ThreadsZ,
-        bool Deferred, SrCodeBlock Code);
+        bool Deferred, FilterCodeBlock Code);
 }

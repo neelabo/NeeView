@@ -1,11 +1,11 @@
-﻿using NeeView.SuperResolution;
+﻿using NeeView.EnhanceFilters;
 
 namespace NeeView.UnitTest
 {
     /// <summary>
-    /// The filter menu of a super-resolution layer: a submenu per folder, as in Magpie.
+    /// The filter menu of an enhance filter layer: a submenu per folder, as in Magpie.
     /// </summary>
-    public class SuperResolutionFilterMenuTest
+    public class EnhanceFilterMenuTest
     {
         [Fact]
         public void FoldersFirstThenFilesSortedByName()
@@ -39,7 +39,7 @@ namespace NeeView.UnitTest
         public void SelectedFilterIsCheckedAndCommandSelects()
         {
             string? selected = null;
-            var menu = SuperResolutionFilterNode.Build(Items("Anime4K/Anime4K_Upscale_CNN_x2_M", "Bicubic"), "anime4k/anime4k_upscale_cnn_x2_m",
+            var menu = EnhanceFilterMenuNode.Build(Items("Anime4K/Anime4K_Upscale_CNN_x2_M", "Bicubic"), "anime4k/anime4k_upscale_cnn_x2_m",
                 id => selected = id, StringComparer.OrdinalIgnoreCase);
 
             var upscale = menu[0].Children![0];
@@ -53,15 +53,15 @@ namespace NeeView.UnitTest
         }
 
 
-        private static List<SuperResolutionFilterNode> Build(string? selectedId, params string[] ids)
+        private static List<EnhanceFilterMenuNode> Build(string? selectedId, params string[] ids)
         {
-            return SuperResolutionFilterNode.Build(Items(ids), selectedId, id => { }, StringComparer.OrdinalIgnoreCase);
+            return EnhanceFilterMenuNode.Build(Items(ids), selectedId, id => { }, StringComparer.OrdinalIgnoreCase);
         }
 
-        private static List<SuperResolutionFilterItem> Items(params string[] ids)
+        private static List<EnhanceFilterChoice> Items(params string[] ids)
         {
             // Without an effect, the name shown is the file name.
-            return ids.Select(id => SuperResolutionFilterItem.Create(new SrEffectEntry(id, id + ".hlsl", "", DateTime.MinValue, 0, null, null), false)).ToList();
+            return ids.Select(id => EnhanceFilterChoice.Create(new FilterEntry(id, id + ".hlsl", "", DateTime.MinValue, 0, null, null), false)).ToList();
         }
     }
 }

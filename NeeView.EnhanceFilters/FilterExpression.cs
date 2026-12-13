@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
     /// C-like expression used by //!WIDTH, //!HEIGHT and //!WHEN (FORMAT.md §3).
@@ -11,12 +11,12 @@ namespace NeeView.SuperResolution
     /// Numbers, variables, + - * /, comparisons, &amp;&amp; || !, parentheses and min/max/floor/ceil/round.
     /// Comparisons and logical operators yield 1 or 0; any non-zero value is true.
     /// </remarks>
-    public sealed class SrExpression
+    public sealed class FilterExpression
     {
         private readonly Node _root;
         private readonly List<string> _variables = new();
 
-        private SrExpression(string text, Node root, List<string> variables)
+        private FilterExpression(string text, Node root, List<string> variables)
         {
             Text = text;
             _root = root;
@@ -30,12 +30,12 @@ namespace NeeView.SuperResolution
         /// </summary>
         public IReadOnlyList<string> Variables => _variables;
 
-        public static SrExpression Parse(string text)
+        public static FilterExpression Parse(string text)
         {
             var parser = new Parser(text);
             var root = parser.ParseExpression();
             parser.ExpectEnd();
-            return new SrExpression(text, root, parser.Variables);
+            return new FilterExpression(text, root, parser.Variables);
         }
 
         public double Evaluate(IReadOnlyDictionary<string, double> variables)
@@ -56,7 +56,7 @@ namespace NeeView.SuperResolution
             var value = Evaluate(variables);
             if (double.IsNaN(value) || double.IsInfinity(value))
             {
-                throw new SrException($"Size expression '{Text}' is not a finite number.");
+                throw new FilterException($"Size expression '{Text}' is not a finite number.");
             }
             return (int)Math.Max(1.0, Math.Floor(value + 0.5));
         }
@@ -78,7 +78,7 @@ namespace NeeView.SuperResolution
         {
             public override double Evaluate(IReadOnlyDictionary<string, double> variables)
             {
-                return variables.TryGetValue(name, out var value) ? value : throw new SrException($"Unknown variable '{name}'.");
+                return variables.TryGetValue(name, out var value) ? value : throw new FilterException($"Unknown variable '{name}'.");
             }
         }
 
@@ -325,9 +325,9 @@ namespace NeeView.SuperResolution
                 while (_pos < _text.Length && char.IsWhiteSpace(_text[_pos])) _pos++;
             }
 
-            private SrException Error(string message)
+            private FilterException Error(string message)
             {
-                return new SrException($"Expression '{_text}': {message} at column {_pos + 1}.");
+                return new FilterException($"Expression '{_text}': {message} at column {_pos + 1}.");
             }
         }
     }

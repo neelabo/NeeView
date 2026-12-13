@@ -1,4 +1,4 @@
-﻿using NeeView.SuperResolution;
+﻿using NeeView.EnhanceFilters;
 using System.IO;
 
 namespace NeeView.UnitTest
@@ -6,7 +6,7 @@ namespace NeeView.UnitTest
     /// <summary>
     /// Compiling effect sources: non-ASCII text, and the macros and types Magpie predefines (FORMAT.md §8).
     /// </summary>
-    public class SuperResolutionCompileTest
+    public class EnhanceFilterCompileTest
     {
         private const string Header = """
             //!NEEVIEW EFFECT
@@ -130,14 +130,14 @@ namespace NeeView.UnitTest
 
         private static void CompileAll(string text)
         {
-            var path = Path.Combine(Path.GetTempPath(), $"NeeView.SuperResolutionCompileTest.{Guid.NewGuid():N}.hlsl");
+            var path = Path.Combine(Path.GetTempPath(), $"NeeView.EnhanceFilterCompileTest.{Guid.NewGuid():N}.hlsl");
             File.WriteAllText(path, text.Replace("\r\n", "\n"));
             try
             {
-                var effect = SrEffectParser.ParseFile(path);
+                var effect = FilterParser.ParseFile(path);
                 foreach (var pass in effect.Passes)
                 {
-                    SrShaderCompiler.Compile(SrPassSource.Build(effect, pass), $"{path} (pass {pass.Number})");
+                    ShaderCompiler.Compile(FilterPassSource.Build(effect, pass), $"{path} (pass {pass.Number})");
                 }
             }
             finally

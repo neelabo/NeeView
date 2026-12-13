@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using Vortice.D3DCompiler;
 using Vortice.Direct3D;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
     /// Compiles pass sources with d3dcompiler_47 and caches the bytecode in memory and on disk.
@@ -21,9 +21,9 @@ namespace NeeView.SuperResolution
     /// includes), the shader profile, the compile flags and the d3dcompiler version, so any change
     /// to an effect or to NeeView's prelude produces a new key. Thread-safe.
     /// </remarks>
-    public sealed class SrShaderCompiler
+    public sealed class ShaderCompiler
     {
-        private const string KeyVersion = "NeeView.SuperResolution/1";
+        private const string KeyVersion = "NeeView.EnhanceFilters/1";
         private const ShaderFlags Flags = ShaderFlags.OptimizationLevel3;
 
         private static readonly Lazy<string> s_compilerVersion = new(() =>
@@ -33,13 +33,13 @@ namespace NeeView.SuperResolution
         });
 
         private readonly ConcurrentDictionary<string, Lazy<byte[]>> _memory = new();
-        private readonly ConditionalWeakTable<SrEffect, byte[][]> _effects = new();
+        private readonly ConditionalWeakTable<FilterEffect, byte[][]> _effects = new();
         private int _compiledCount;
         private int _diskHitCount;
 
 
         /// <param name="cacheDirectory">Folder for compiled bytecode, or null for a memory-only cache.</param>
-        public SrShaderCompiler(string? cacheDirectory)
+        public ShaderCompiler(string? cacheDirectory)
         {
             CacheDirectory = cacheDirectory;
         }
@@ -60,7 +60,7 @@ namespace NeeView.SuperResolution
         /// Returns the bytecode for a pass source, compiling it only when no cache entry exists.
         /// The same array instance is returned for the same source.
         /// </summary>
-        /// <exception cref="SrException">Compilation failed; the message holds the compiler output.</exception>
+        /// <exception cref="FilterException">Compilation failed; the message holds the compiler output.</exception>
         public byte[] GetBytecode(string source, string sourceName)
         {
             var key = ComputeKey(source);
@@ -80,8 +80,8 @@ namespace NeeView.SuperResolution
         /// Returns the bytecode of every pass of an effect (index = pass number - 1), compiling the
         /// passes in parallel when they are not cached. Thread-safe.
         /// </summary>
-        /// <exception cref="SrException">A pass failed to compile.</exception>
-        public byte[][] CompileEffect(SrEffect effect)
+        /// <exception cref="FilterException">A pass failed to compile.</exception>
+        public byte[][] CompileEffect(FilterEffect effect)
         {
             return _effects.GetValue(effect, e =>
             {
@@ -91,12 +91,12 @@ namespace NeeView.SuperResolution
                     Parallel.For(0, e.Passes.Count, i =>
                     {
                         var pass = e.Passes[i];
-                        result[i] = GetBytecode(SrPassSource.Build(e, pass), $"{e.Path} (pass {pass.Number})");
+                        result[i] = GetBytecode(FilterPassSource.Build(e, pass), $"{e.Path} (pass {pass.Number})");
                     });
                 }
                 catch (AggregateException ex)
                 {
-                    throw new SrException(string.Join("\n", ex.InnerExceptions.Select(x => x.Message).Distinct()));
+                    throw new FilterException(string.Join("\n", ex.InnerExceptions.Select(x => x.Message).Distinct()));
                 }
                 return result;
             });
@@ -137,13 +137,13 @@ namespace NeeView.SuperResolution
             // Passed as UTF-8 bytes: the string overload gives the compiler the length in characters,
             // which cuts off the end of a source with non-ASCII characters (e.g. comments in Chinese).
             var bytes = Encoding.UTF8.GetBytes(source);
-            var result = Compiler.Compile(bytes.AsSpan(), Array.Empty<ShaderMacro>(), null!, SrPassSource.EntryPoint, sourceName, SrPassSource.Profile, Flags, out Blob blob, out Blob errorBlob);
+            var result = Compiler.Compile(bytes.AsSpan(), Array.Empty<ShaderMacro>(), null!, FilterPassSource.EntryPoint, sourceName, FilterPassSource.Profile, Flags, out Blob blob, out Blob errorBlob);
             try
             {
                 if (result.Failure || blob is null)
                 {
                     var message = errorBlob?.AsString()?.Trim();
-                    throw new SrException(string.IsNullOrEmpty(message) ? $"{sourceName}: compilation failed ({result})" : message);
+                    throw new FilterException(string.IsNullOrEmpty(message) ? $"{sourceName}: compilation failed ({result})" : message);
                 }
                 return blob.AsBytes();
             }
@@ -197,7 +197,7 @@ namespace NeeView.SuperResolution
 
         private static string ComputeKey(string source)
         {
-            var header = $"{KeyVersion}\n{CompilerVersion}\n{SrPassSource.Profile}\n{Flags}\n";
+            var header = $"{KeyVersion}\n{CompilerVersion}\n{FilterPassSource.Profile}\n{Flags}\n";
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(header + source)));
         }
     }

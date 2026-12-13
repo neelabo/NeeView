@@ -35,8 +35,8 @@ namespace NeeView
             EffectLayers = new(Config.Current.ImageEffect.Layers, e => new EffectLayerDocument(e));
             EffectLayers.CollectionChanged += (s, e) => UpdateCanExecute();
 
-            SuperResolutionLayers = new(Config.Current.SuperResolution.Layers, e => new SuperResolutionLayerDocument(e));
-            SuperResolutionLayers.CollectionChanged += (s, e) => UpdateCanExecute();
+            EnhanceFilterLayers = new(Config.Current.ImageEnhanceFilter.Layers, e => new EnhanceFilterLayerDocument(e));
+            EnhanceFilterLayers.CollectionChanged += (s, e) => UpdateCanExecute();
 
             _profileSources = EffectProfileCollection.Current;
             _profileSources.SubscribePropertyChanged(nameof(EffectProfileCollection.SelectedProfile),
@@ -76,7 +76,7 @@ namespace NeeView
 
         public ObservableCollectionSync<EffectLayer, EffectLayerDocument> EffectLayers { get; set; }
 
-        public ObservableCollectionSync<SuperResolutionLayer, SuperResolutionLayerDocument> SuperResolutionLayers { get; }
+        public ObservableCollectionSync<EnhanceFilterLayer, EnhanceFilterLayerDocument> EnhanceFilterLayers { get; }
 
 
         [ObservableProperty]
@@ -84,11 +84,11 @@ namespace NeeView
         public partial bool CanAddEffectLayer { get; private set; }
 
         [ObservableProperty]
-        [NotifyCanExecuteChangedFor(nameof(AddSuperResolutionLayerCommand))]
-        public partial bool CanAddSuperResolutionLayer { get; private set; }
+        [NotifyCanExecuteChangedFor(nameof(AddEnhanceFilterLayerCommand))]
+        public partial bool CanAddEnhanceFilterLayer { get; private set; }
 
         [ObservableProperty]
-        public partial bool IsSuperResolutionEmpty { get; private set; }
+        public partial bool IsEnhanceFilterEmpty { get; private set; }
 
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(DeleteProfileCommand))]
@@ -101,8 +101,8 @@ namespace NeeView
         private void UpdateCanExecute()
         {
             CanAddEffectLayer = Config.Current.ImageEffect.Layers.CanCreateNew();
-            CanAddSuperResolutionLayer = Config.Current.SuperResolution.CanCreateNew();
-            IsSuperResolutionEmpty = Config.Current.SuperResolution.Layers.Count == 0;
+            CanAddEnhanceFilterLayer = Config.Current.ImageEnhanceFilter.CanCreateNew();
+            IsEnhanceFilterEmpty = Config.Current.ImageEnhanceFilter.Layers.Count == 0;
             CanDeleteProfile = _profileSources.CanDelete(SelectedProfile);
             CanRenameProfile = _profileSources.CanRename(SelectedProfile);
         }
@@ -122,23 +122,23 @@ namespace NeeView
             Config.Current.ImageEffect.Layers.CreateNew();
         }
 
-        [RelayCommand(CanExecute = nameof(CanAddSuperResolutionLayer))]
-        public void AddSuperResolutionLayer()
+        [RelayCommand(CanExecute = nameof(CanAddEnhanceFilterLayer))]
+        public void AddEnhanceFilterLayer()
         {
-            Config.Current.SuperResolution.CreateNew();
+            Config.Current.ImageEnhanceFilter.CreateNew();
         }
 
         [RelayCommand]
-        public void RefreshSuperResolution()
+        public void RefreshFilterList()
         {
-            // The layers update their filter lists on SuperResolutionService.EffectsChanged.
-            SuperResolutionService.Current.Refresh();
+            // The layers update their filter lists on EnhanceFilterService.EffectsChanged.
+            EnhanceFilterService.Current.Refresh();
         }
 
         [RelayCommand]
-        public void OpenShaderFolder()
+        public void OpenFilterFolder()
         {
-            SuperResolutionService.Current.OpenShaderFolder();
+            EnhanceFilterService.Current.OpenFilterFolder();
         }
 
         [RelayCommand]

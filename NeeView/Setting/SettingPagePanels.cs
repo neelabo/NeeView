@@ -186,15 +186,16 @@ namespace NeeView.Setting
             _shaderCacheSizeText.SetResourceReference(TextBlock.ForegroundProperty, "Control.GrayText");
             UpdateShaderCacheSize();
 
-            section = new SettingItemSection(TextResources.GetString("SettingPage.Effect.SuperResolution"));
-            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Shader, nameof(ShaderConfig.ShaderFolder), new PropertyMemberElementOptions() { EmptyValue = SaveDataProfile.DefaultShadersFolder }))
+            section = new SettingItemSection(TextResources.GetString("SettingPage.Effect.EnhanceFilter"));
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.ImageEnhanceFilter, nameof(ImageEnhanceFilterConfig.IsEnabled))));
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.EnhanceFilterSetting, nameof(EnhanceFilterSettingConfig.FilterFolder), new PropertyMemberElementOptions() { EmptyValue = SaveDataProfile.DefaultEnhanceFiltersFolder }))
             {
                 IsStretch = true,
-                SubContent = UIElementTools.CreateHyperlink(TextResources.GetString("SettingPage.Effect.SuperResolution.OpenFolder"), OpenShaderFolderCommand),
+                SubContent = UIElementTools.CreateHyperlink(TextResources.GetString("SettingPage.Effect.EnhanceFilter.OpenFolder"), OpenFilterFolderCommand),
             });
-            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Shader, nameof(ShaderConfig.MaxInputPixels))));
-            section.Children.Add(new SettingItemButton(TextResources.GetString("SettingPage.Effect.SuperResolution.Refresh"), TextResources.GetString("SettingPage.Effect.SuperResolution.RefreshButton"), RefreshShaderListCommand));
-            section.Children.Add(new SettingItemButton(TextResources.GetString("SettingPage.Effect.SuperResolution.CacheClear"), TextResources.GetString("SettingPage.Effect.SuperResolution.CacheClearButton"), ClearShaderCacheCommand)
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.EnhanceFilterSetting, nameof(EnhanceFilterSettingConfig.MaxInputPixels))));
+            section.Children.Add(new SettingItemButton(TextResources.GetString("SettingPage.Effect.EnhanceFilter.Refresh"), TextResources.GetString("SettingPage.Effect.EnhanceFilter.RefreshButton"), RefreshFilterListCommand));
+            section.Children.Add(new SettingItemButton(TextResources.GetString("SettingPage.Effect.EnhanceFilter.CacheClear"), TextResources.GetString("SettingPage.Effect.EnhanceFilter.CacheClearButton"), ClearShaderCacheCommand)
             {
                 SubContent = _shaderCacheSizeText,
             });
@@ -203,15 +204,15 @@ namespace NeeView.Setting
 
 
         [RelayCommand]
-        private void OpenShaderFolder()
+        private void OpenFilterFolder()
         {
-            SuperResolutionService.Current.OpenShaderFolder();
+            EnhanceFilterService.Current.OpenFilterFolder();
         }
 
         [RelayCommand]
-        private void RefreshShaderList()
+        private void RefreshFilterList()
         {
-            SuperResolutionService.Current.Refresh();
+            EnhanceFilterService.Current.Refresh();
         }
 
         [RelayCommand]
@@ -219,7 +220,7 @@ namespace NeeView.Setting
         {
             var owner = element is not null ? Window.GetWindow(element) : null;
 
-            var confirmDialog = new MessageDialog(TextResources.GetString("SettingPage.Effect.SuperResolution.CacheClear"), TextResources.GetString("SettingPage.Effect.SuperResolution.CacheClearConfirm"));
+            var confirmDialog = new MessageDialog(TextResources.GetString("SettingPage.Effect.EnhanceFilter.CacheClear"), TextResources.GetString("SettingPage.Effect.EnhanceFilter.CacheClearConfirm"));
             confirmDialog.Commands.Add(UICommands.OK);
             confirmDialog.Commands.Add(UICommands.Cancel);
             if (!confirmDialog.ShowDialog(owner).IsPossible)
@@ -231,7 +232,7 @@ namespace NeeView.Setting
             var progressDialog = new ProgressDialog(owner);
             progressDialog.ShowDialog(token => Task.Run(() =>
             {
-                var service = SuperResolutionService.Current;
+                var service = EnhanceFilterService.Current;
                 var oldSize = service.GetCacheSize();
                 service.ClearCache();
                 // Files in use are left behind
@@ -242,7 +243,7 @@ namespace NeeView.Setting
 
             MessageDialog? resultDialog = progressDialog.Result switch
             {
-                ProgressDialogResult.Completed => new MessageDialog(TextResources.GetString("Message.DeleteSuccess"), TextResources.GetFormatString("SettingPage.Effect.SuperResolution.CacheCleared", ToMegabytes(clearedSize))),
+                ProgressDialogResult.Completed => new MessageDialog(TextResources.GetString("Message.DeleteSuccess"), TextResources.GetFormatString("SettingPage.Effect.EnhanceFilter.CacheCleared", ToMegabytes(clearedSize))),
                 ProgressDialogResult.Faulted => new MessageDialog(TextResources.GetString("Message.DeleteFailed"), progressDialog.Exception?.Message ?? ""),
                 _ => null,
             };
@@ -254,8 +255,8 @@ namespace NeeView.Setting
 
         private void UpdateShaderCacheSize()
         {
-            var size = SuperResolutionService.Current.GetCacheSize();
-            _shaderCacheSizeText.Text = TextResources.GetFormatString("SettingPage.Effect.SuperResolution.CacheSize", ToMegabytes(size));
+            var size = EnhanceFilterService.Current.GetCacheSize();
+            _shaderCacheSizeText.Text = TextResources.GetFormatString("SettingPage.Effect.EnhanceFilter.CacheSize", ToMegabytes(size));
         }
 
         private static string ToMegabytes(long bytes)

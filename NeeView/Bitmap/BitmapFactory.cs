@@ -1,4 +1,4 @@
-﻿using NeeView.SuperResolution;
+﻿using NeeView.EnhanceFilters;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -30,10 +30,10 @@ namespace NeeView
         /// <returns></returns>
         public BitmapSource CreateBitmapSource(Stream stream, BitmapInfo? info, Size size, BitmapCreateSetting setting, CancellationToken token)
         {
-            // by super-resolution filters (an empty size: shown at the image's own size)
-            if (setting.SuperResolution is not null)
+            // by enhance filters (an empty size: shown at the image's own size)
+            if (setting.ImageEnhanceFilter is not null)
             {
-                var bitmap = CreateBitmapSourceWithSuperResolution(stream, info, size, setting, token);
+                var bitmap = CreateBitmapSourceWithEnhanceFilter(stream, info, size, setting, token);
                 if (bitmap is not null)
                 {
                     return bitmap;
@@ -85,17 +85,17 @@ namespace NeeView
         }
 
         /// <summary>
-        /// Upscale with the super-resolution filters, then fit the target size.
+        /// Run the enhance filters, then fit the target size.
         /// </summary>
         /// <returns>null when the filters do not apply or fail (the caller falls back to the usual path)</returns>
-        private BitmapSource? CreateBitmapSourceWithSuperResolution(Stream stream, BitmapInfo? info, Size size, BitmapCreateSetting setting, CancellationToken token)
+        private BitmapSource? CreateBitmapSourceWithEnhanceFilter(Stream stream, BitmapInfo? info, Size size, BitmapCreateSetting setting, CancellationToken token)
         {
-            Debug.Assert(setting.SuperResolution is not null);
+            Debug.Assert(setting.ImageEnhanceFilter is not null);
 
-            SrImage? bitmap;
+            FilterImage? bitmap;
             try
             {
-                bitmap = SuperResolutionService.Current.TryRun(stream, info, size, setting.SuperResolution, token);
+                bitmap = EnhanceFilterService.Current.TryRun(stream, info, size, setting.ImageEnhanceFilter, token);
             }
             catch (OperationCanceledException)
             {
@@ -108,7 +108,7 @@ namespace NeeView
             catch (Exception ex)
             {
                 token.ThrowIfCancellationRequested();
-                Debug.WriteLine("SuperResolution Failed: " + ex.Message);
+                Debug.WriteLine("ImageEnhanceFilter Failed: " + ex.Message);
                 return null;
             }
 
@@ -120,12 +120,12 @@ namespace NeeView
             // The filters may stop short of or overshoot the target (e.g. x2 steps). With the resize
             // filter, fit it exactly with MagicScaler (from the pixels: no image file in between);
             // otherwise the view scales it like any image.
-            var (targetWidth, targetHeight) = SuperResolutionService.GetTargetSize(size, bitmap.Width, bitmap.Height);
+            var (targetWidth, targetHeight) = EnhanceFilterService.GetTargetSize(size, bitmap.Width, bitmap.Height);
             if (setting.Mode == BitmapCreateMode.HighQuality && (bitmap.Width != targetWidth || bitmap.Height != targetHeight))
             {
                 return _magicScaler.Create(new BgraPixelSource(bitmap.Pixels, bitmap.Width, bitmap.Height, bitmap.Stride), size, setting.ProcessImageSettings);
             }
-            return SuperResolutionService.ToBitmapSource(bitmap);
+            return EnhanceFilterService.ToBitmapSource(bitmap);
         }
 
         /// <summary>

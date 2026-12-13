@@ -1,7 +1,7 @@
 ﻿using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
 using NeeView.Properties;
-using NeeView.SuperResolution;
+using NeeView.EnhanceFilters;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -18,7 +18,7 @@ namespace NeeView
     /// <summary>
     /// Marks image generation that runs for prefetch, so that the page on screen gets the GPU first.
     /// </summary>
-    public static class SuperResolutionPriority
+    public static class EnhanceFilterPriority
     {
         private static readonly AsyncLocal<bool> _prefetch = new();
 
@@ -34,27 +34,27 @@ namespace NeeView
 
 
     /// <summary>
-    /// Super-resolution filters: effect library, compile cache and GPU worker (DESIGN.md §4).
+    /// Enhance filters: filter library, compile cache and GPU worker (DESIGN.md §4).
     /// </summary>
-    public sealed partial class SuperResolutionService : IDisposable
+    public sealed partial class EnhanceFilterService : IDisposable
     {
-        private static readonly Lazy<SuperResolutionService> _current = new(() =>
+        private static readonly Lazy<EnhanceFilterService> _current = new(() =>
         {
-            var service = new SuperResolutionService(
-                () => [SaveDataProfile.BundledShadersFolder, Config.Current.Shader.ShaderFolder],
+            var service = new EnhanceFilterService(
+                () => [SaveDataProfile.BundledEnhanceFiltersFolder, Config.Current.EnhanceFilterSetting.FilterFolder],
                 SaveDataProfile.ShaderCachePath,
-                () => Config.Current.Shader.MaxInputPixels);
+                () => Config.Current.EnhanceFilterSetting.MaxInputPixels);
             // Application lifetime: the subscription is never removed.
-            Config.Current.Shader.SubscribePropertyChanged(nameof(ShaderConfig.ShaderFolder), (s, e) => service.Refresh());
+            Config.Current.EnhanceFilterSetting.SubscribePropertyChanged(nameof(EnhanceFilterSettingConfig.FilterFolder), (s, e) => service.Refresh());
             return service;
         });
 
         private readonly Func<IEnumerable<string>> _roots;
         private readonly Func<int> _maxInputPixels;
-        private readonly SrShaderCompiler _compiler;
-        private readonly SrEffectLibrary _library;
-        private readonly Lazy<SrWorker> _worker;
-        private readonly ConditionalWeakTable<SrEffect, string> _compileErrors = new();
+        private readonly ShaderCompiler _compiler;
+        private readonly FilterLibrary _library;
+        private readonly Lazy<FilterWorker> _worker;
+        private readonly ConditionalWeakTable<FilterEffect, string> _compileErrors = new();
         private int _version;
         private bool _disposed;
 
@@ -62,24 +62,24 @@ namespace NeeView
         /// <param name="roots">Effect folders in priority order (bundled first, user last).</param>
         /// <param name="cacheDirectory">Compiled shader cache folder, or null for a memory-only cache.</param>
         /// <param name="maxInputPixels">Images with more source pixels are not processed.</param>
-        public SuperResolutionService(Func<IEnumerable<string>> roots, string? cacheDirectory, Func<int> maxInputPixels)
+        public EnhanceFilterService(Func<IEnumerable<string>> roots, string? cacheDirectory, Func<int> maxInputPixels)
         {
             _roots = roots;
             _maxInputPixels = maxInputPixels;
-            _compiler = new SrShaderCompiler(cacheDirectory);
-            _library = new SrEffectLibrary(roots());
-            _worker = new Lazy<SrWorker>(() => new SrWorker(_compiler), LazyThreadSafetyMode.ExecutionAndPublication);
+            _compiler = new ShaderCompiler(cacheDirectory);
+            _library = new FilterLibrary(roots());
+            _worker = new Lazy<FilterWorker>(() => new FilterWorker(_compiler), LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
 
-        private static SuperResolutionService? _override;
+        private static EnhanceFilterService? _override;
 
-        public static SuperResolutionService Current => _override ?? _current.Value;
+        public static EnhanceFilterService Current => _override ?? _current.Value;
 
         /// <summary>
         /// Replaces <see cref="Current"/> (unit tests only). Pass null to restore the default.
         /// </summary>
-        internal static void OverrideCurrent(SuperResolutionService? service)
+        internal static void OverrideCurrent(EnhanceFilterService? service)
         {
             _override = service;
         }
@@ -96,9 +96,9 @@ namespace NeeView
         [Subscribable]
         public event EventHandler? CompileErrorsChanged;
 
-        public SrEffectLibrary Library => _library;
+        public FilterLibrary Library => _library;
 
-        public SrShaderCompiler Compiler => _compiler;
+        public ShaderCompiler Compiler => _compiler;
 
         /// <summary>
         /// Incremented whenever the effect files may have changed; part of the picture cache key.
@@ -124,7 +124,7 @@ namespace NeeView
         /// <summary>
         /// Why the filter cannot be used: its file error, or the compile error once it has been run; otherwise null.
         /// </summary>
-        public string? GetError(SrEffectEntry entry)
+        public string? GetError(FilterEntry entry)
         {
             if (entry.Effect is null) return entry.Error;
             return _compileErrors.TryGetValue(entry.Effect, out var error) ? error : null;
@@ -133,11 +133,11 @@ namespace NeeView
         /// <summary>
         /// Opens the user filter folder in the file manager, creating it when missing.
         /// </summary>
-        public void OpenShaderFolder()
+        public void OpenFilterFolder()
         {
             if (_disposed) return;
 
-            var path = Config.Current.Shader.ShaderFolder;
+            var path = Config.Current.EnhanceFilterSetting.FilterFolder;
 
             try
             {
@@ -150,7 +150,7 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                new MessageDialog(TextResources.GetString("Effect.SuperResolution.OpenFolderError"), ex.Message).ShowDialog();
+                new MessageDialog(TextResources.GetString("Effect.EnhanceFilter.OpenFolderError"), ex.Message).ShowDialog();
             }
         }
 
@@ -182,7 +182,7 @@ namespace NeeView
         /// </remarks>
         /// <param name="size">The requested picture size (a zero width or height keeps the aspect ratio; empty = the source size)</param>
         /// <param name="sourceSize">The image size, with the EXIF orientation applied</param>
-        public bool WillRun(SuperResolutionConfig config, Size size, Size sourceSize)
+        public bool WillRun(ImageEnhanceFilterConfig config, Size size, Size sourceSize)
         {
             if (_disposed || !config.IsActive) return false;
             return SelectLayers(ResolveLayers(config), size, (int)Math.Round(sourceSize.Width), (int)Math.Round(sourceSize.Height)).Count > 0;
@@ -194,7 +194,7 @@ namespace NeeView
         /// <param name="size">The requested picture size (a zero width or height keeps the aspect ratio; empty = the source size)</param>
         /// <returns>The filtered bitmap (its size may differ from the target), or null when the
         /// filters do not apply (no layer runs at this size, image too large, no usable layer).</returns>
-        public BitmapSource? TryCreate(Stream stream, BitmapInfo? info, Size size, SuperResolutionConfig config, CancellationToken token)
+        public BitmapSource? TryCreate(Stream stream, BitmapInfo? info, Size size, ImageEnhanceFilterConfig config, CancellationToken token)
         {
             var output = TryRun(stream, info, size, config, token);
             return output is null ? null : ToBitmapSource(output);
@@ -204,7 +204,7 @@ namespace NeeView
         /// Same as <see cref="TryCreate"/>, but returns the result as BGRA pixels, so that a caller that
         /// resizes it further does not need a bitmap of the full result first.
         /// </summary>
-        public SrImage? TryRun(Stream stream, BitmapInfo? info, Size size, SuperResolutionConfig config, CancellationToken token)
+        public FilterImage? TryRun(Stream stream, BitmapInfo? info, Size size, ImageEnhanceFilterConfig config, CancellationToken token)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!config.IsActive) return null;
@@ -226,7 +226,7 @@ namespace NeeView
             // Compile here (may take seconds the first time) so that the GPU queue is not held up.
             // Only the layers that will run are compiled; a layer that fails is dropped and the
             // conditions are evaluated again, since the sizes after it change.
-            List<SrLayer> selected;
+            List<FilterLayer> selected;
             while (true)
             {
                 token.ThrowIfCancellationRequested();
@@ -238,25 +238,25 @@ namespace NeeView
                 layers.Remove(failed);
             }
 
-            return _worker.Value.Run(ToImage(source), targetWidth, targetHeight, selected, !SuperResolutionPriority.IsPrefetch, token);
+            return _worker.Value.Run(ToImage(source), targetWidth, targetHeight, selected, !EnhanceFilterPriority.IsPrefetch, token);
         }
 
         /// <summary>
         /// The layers that run for this picture size, or none when the image is too large.
         /// </summary>
-        private List<SrLayer> SelectLayers(List<SrLayer> layers, Size size, int sourceWidth, int sourceHeight)
+        private List<FilterLayer> SelectLayers(List<FilterLayer> layers, Size size, int sourceWidth, int sourceHeight)
         {
             if (layers.Count == 0 || sourceWidth <= 0 || sourceHeight <= 0) return [];
             if ((long)sourceWidth * sourceHeight > _maxInputPixels()) return [];
             var (targetWidth, targetHeight) = GetTargetSize(size, sourceWidth, sourceHeight);
-            return SrRunner.SelectLayers(sourceWidth, sourceHeight, targetWidth, targetHeight, layers);
+            return FilterRunner.SelectLayers(sourceWidth, sourceHeight, targetWidth, targetHeight, layers);
         }
 
         /// <summary>
         /// Compiles the filter, or returns false when it does not compile. A failure is remembered
         /// until <see cref="Refresh"/>, so that a broken filter is not compiled again for every page.
         /// </summary>
-        private bool TryCompile(SrEffect effect)
+        private bool TryCompile(FilterEffect effect)
         {
             if (_compileErrors.TryGetValue(effect, out _)) return false;
 
@@ -265,38 +265,38 @@ namespace NeeView
                 _compiler.CompileEffect(effect);
                 return true;
             }
-            catch (SrException ex)
+            catch (FilterException ex)
             {
-                Debug.WriteLine($"SuperResolution: {ex.Message}");
+                Debug.WriteLine($"ImageEnhanceFilter: {ex.Message}");
                 _compileErrors.AddOrUpdate(effect, ex.Message);
                 CompileErrorsChanged?.Invoke(this, EventArgs.Empty);
                 return false;
             }
         }
 
-        private List<SrLayer> ResolveLayers(SuperResolutionConfig config)
+        private List<FilterLayer> ResolveLayers(ImageEnhanceFilterConfig config)
         {
-            var layers = new List<SrLayer>();
+            var layers = new List<FilterLayer>();
             foreach (var layer in config.Layers)
             {
                 if (!layer.IsEnabled || string.IsNullOrEmpty(layer.EffectId)) continue;
                 // A missing or broken filter is skipped (the effect panel shows why).
                 var entry = _library.Find(layer.EffectId);
                 if (entry?.Effect is null || _compileErrors.TryGetValue(entry.Effect, out _)) continue;
-                layers.Add(new SrLayer(entry.Effect, layer.GetParameterDictionary()));
+                layers.Add(new FilterLayer(entry.Effect, layer.GetParameterDictionary()));
             }
             return layers;
         }
 
-        private static SrImage ToImage(BitmapSource source)
+        private static FilterImage ToImage(BitmapSource source)
         {
             var bgra = source.Format == PixelFormats.Bgra32 ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
             var pixels = new byte[bgra.PixelWidth * bgra.PixelHeight * 4];
             bgra.CopyPixels(pixels, bgra.PixelWidth * 4, 0);
-            return new SrImage(bgra.PixelWidth, bgra.PixelHeight, pixels);
+            return new FilterImage(bgra.PixelWidth, bgra.PixelHeight, pixels);
         }
 
-        public static BitmapSource ToBitmapSource(SrImage image)
+        public static BitmapSource ToBitmapSource(FilterImage image)
         {
             var bitmap = BitmapSource.Create(image.Width, image.Height, 96.0, 96.0, PixelFormats.Bgra32, null, image.Pixels, image.Stride);
             bitmap.Freeze();

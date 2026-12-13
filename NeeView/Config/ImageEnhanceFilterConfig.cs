@@ -12,8 +12,9 @@ using System.Text.Json.Serialization;
 namespace NeeView
 {
     /// <summary>
-    /// Super-resolution filter settings of the effect panel (GPU HLSL effect chain applied when an image is upscaled).
-    /// Stored per effect profile; application-wide settings are in <see cref="ShaderConfig"/>.
+    /// Enhance filter settings of the effect panel: a chain of GPU HLSL filters (AI upscaling, descreening,
+    /// artifact removal, sharpening...). Each filter's own conditions decide whether it runs.
+    /// Stored per effect profile; application-wide settings are in <see cref="EnhanceFilterSettingConfig"/>.
     /// </summary>
     /// <remarks>
     /// Collections are <see cref="ObservableCollectionEx{T}"/> of plain objects so that
@@ -21,22 +22,22 @@ namespace NeeView
     /// Any change of a layer or of a parameter value raises PropertyChanged(nameof(Layers)).
     /// </remarks>
     [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
-    public partial class SuperResolutionConfig : ObservableObject
+    public partial class ImageEnhanceFilterConfig : ObservableObject
     {
         public const int MaxLayerCount = 10;
 
         [DefaultEquality] private bool _isEnabled;
-        [OrderedEquality] private ObservableCollectionEx<SuperResolutionLayer> _layers = new();
+        [OrderedEquality] private ObservableCollectionEx<EnhanceFilterLayer> _layers = new();
 
 
-        public SuperResolutionConfig()
+        public ImageEnhanceFilterConfig()
         {
             _layers.CollectionChanged += Layers_CollectionChanged;
         }
 
 
         /// <summary>
-        /// Super-resolution enabled
+        /// Enhance filters enabled
         /// </summary>
         [PropertyMember]
         public bool IsEnabled
@@ -49,7 +50,7 @@ namespace NeeView
         /// Filter layers, applied in order
         /// </summary>
         [PropertyMapIgnore]
-        public ObservableCollectionEx<SuperResolutionLayer> Layers
+        public ObservableCollectionEx<EnhanceFilterLayer> Layers
         {
             get { return _layers; }
             set
@@ -96,21 +97,21 @@ namespace NeeView
         /// <summary>
         /// Adds an empty layer at the end (layers are applied from the top)
         /// </summary>
-        public SuperResolutionLayer? CreateNew()
+        public EnhanceFilterLayer? CreateNew()
         {
             if (!CanCreateNew()) return null;
 
-            var layer = new SuperResolutionLayer();
+            var layer = new EnhanceFilterLayer();
             _layers.Add(layer);
             return layer;
         }
 
-        public bool CanMoveUp(SuperResolutionLayer layer)
+        public bool CanMoveUp(EnhanceFilterLayer layer)
         {
             return IndexOfLayer(layer) > 0;
         }
 
-        public void MoveUp(SuperResolutionLayer layer)
+        public void MoveUp(EnhanceFilterLayer layer)
         {
             if (!CanMoveUp(layer)) return;
 
@@ -118,13 +119,13 @@ namespace NeeView
             _layers.Move(index, index - 1);
         }
 
-        public bool CanMoveDown(SuperResolutionLayer layer)
+        public bool CanMoveDown(EnhanceFilterLayer layer)
         {
             var index = IndexOfLayer(layer);
             return index >= 0 && index < _layers.Count - 1;
         }
 
-        public void MoveDown(SuperResolutionLayer layer)
+        public void MoveDown(EnhanceFilterLayer layer)
         {
             if (!CanMoveDown(layer)) return;
 
@@ -132,12 +133,12 @@ namespace NeeView
             _layers.Move(index, index + 1);
         }
 
-        public bool CanDelete(SuperResolutionLayer layer)
+        public bool CanDelete(EnhanceFilterLayer layer)
         {
             return IndexOfLayer(layer) >= 0;
         }
 
-        public void Delete(SuperResolutionLayer layer)
+        public void Delete(EnhanceFilterLayer layer)
         {
             if (!CanDelete(layer)) return;
 
@@ -145,7 +146,7 @@ namespace NeeView
         }
 
         // Layers compare by value (two new layers are equal), so look for the instance itself.
-        private int IndexOfLayer(SuperResolutionLayer layer)
+        private int IndexOfLayer(EnhanceFilterLayer layer)
         {
             for (int i = 0; i < _layers.Count; i++)
             {
@@ -159,7 +160,7 @@ namespace NeeView
             // Reset (ObjectMerge, Clear) gives no OldItems: re-subscribe everything.
             if (e.OldItems is not null)
             {
-                foreach (SuperResolutionLayer layer in e.OldItems) layer.PropertyChanged -= Layer_PropertyChanged;
+                foreach (EnhanceFilterLayer layer in e.OldItems) layer.PropertyChanged -= Layer_PropertyChanged;
             }
             foreach (var layer in _layers)
             {
@@ -177,17 +178,17 @@ namespace NeeView
 
 
     /// <summary>
-    /// One super-resolution filter layer
+    /// One enhance filter layer
     /// </summary>
     [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
-    public partial class SuperResolutionLayer : ObservableObject
+    public partial class EnhanceFilterLayer : ObservableObject
     {
         [DefaultEquality] private bool _isEnabled = true;
         [DefaultEquality] private string _effectId = "";
-        [OrderedEquality] private ObservableCollectionEx<SuperResolutionParameter> _parameters = new();
+        [OrderedEquality] private ObservableCollectionEx<EnhanceFilterParameter> _parameters = new();
 
 
-        public SuperResolutionLayer()
+        public EnhanceFilterLayer()
         {
             _parameters.CollectionChanged += Parameters_CollectionChanged;
         }
@@ -214,7 +215,7 @@ namespace NeeView
         /// <summary>
         /// Parameter values by //!PARAMETER variable name (missing values use the filter defaults)
         /// </summary>
-        public ObservableCollectionEx<SuperResolutionParameter> Parameters
+        public ObservableCollectionEx<EnhanceFilterParameter> Parameters
         {
             get { return _parameters; }
             set
@@ -247,7 +248,7 @@ namespace NeeView
             var parameter = _parameters.FirstOrDefault(e => e.Name == name);
             if (parameter is null)
             {
-                _parameters.Add(new SuperResolutionParameter { Name = name, Value = value });
+                _parameters.Add(new EnhanceFilterParameter { Name = name, Value = value });
             }
             else
             {
@@ -284,7 +285,7 @@ namespace NeeView
         {
             if (e.OldItems is not null)
             {
-                foreach (SuperResolutionParameter p in e.OldItems) p.PropertyChanged -= Parameter_PropertyChanged;
+                foreach (EnhanceFilterParameter p in e.OldItems) p.PropertyChanged -= Parameter_PropertyChanged;
             }
             foreach (var p in _parameters)
             {
@@ -302,10 +303,10 @@ namespace NeeView
 
 
     /// <summary>
-    /// A parameter value of a super-resolution filter layer
+    /// A parameter value of an enhance filter layer
     /// </summary>
     [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
-    public partial class SuperResolutionParameter : ObservableObject
+    public partial class EnhanceFilterParameter : ObservableObject
     {
         [DefaultEquality] private string _name = "";
         [DefaultEquality] private double _value;

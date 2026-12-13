@@ -125,9 +125,9 @@ namespace NeeView
         public ImageResizeFilterConfig ImageResizeFilter { get; set; } = new ImageResizeFilterConfig();
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
-        public SuperResolutionConfig SuperResolution { get; set; } = new SuperResolutionConfig();
+        public ImageEnhanceFilterConfig ImageEnhanceFilter { get; set; } = new ImageEnhanceFilterConfig();
 
-        public ShaderConfig Shader { get; set; } = new ShaderConfig();
+        public EnhanceFilterSettingConfig EnhanceFilterSetting { get; set; } = new EnhanceFilterSettingConfig();
 
         public ViewConfig View { get; set; } = new ViewConfig();
 

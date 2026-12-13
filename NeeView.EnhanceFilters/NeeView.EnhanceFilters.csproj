@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <Description>GPU filter runtime (NeeView effect format) for NeeView super-resolution</Description>
+    <Description>GPU filter runtime (NeeView effect format) for the NeeView enhance filters</Description>
   </PropertyGroup>
 
   <ItemGroup>

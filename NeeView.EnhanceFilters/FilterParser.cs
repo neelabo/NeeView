@@ -5,12 +5,12 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
     /// Parses NeeView effect files (FORMAT.md v1).
     /// </summary>
-    public static partial class SrEffectParser
+    public static partial class FilterParser
     {
         public const string Magic = "//!NEEVIEW EFFECT";
         public const int SupportedVersion = 1;
@@ -38,25 +38,25 @@ namespace NeeView.SuperResolution
         private static partial Regex ParameterDeclarationRegex();
 
 
-        public static SrEffect ParseFile(string path)
+        public static FilterEffect ParseFile(string path)
         {
             var fullPath = Path.GetFullPath(path);
             return Parse(File.ReadAllText(fullPath), fullPath);
         }
 
-        public static SrEffect Parse(string text, string path)
+        public static FilterEffect Parse(string text, string path)
         {
             var context = new Context(path);
             var blocks = SplitBlocks(text, context);
 
             string? description = null;
             bool fp16 = false;
-            SrExpression? when = null;
-            var parameters = new List<SrParameter>();
-            var textures = new List<SrTexture>();
-            var samplers = new List<SrSampler>();
-            var commons = new List<SrCodeBlock>();
-            var passes = new List<SrPass>();
+            FilterExpression? when = null;
+            var parameters = new List<FilterParameter>();
+            var textures = new List<FilterTexture>();
+            var samplers = new List<FilterSampler>();
+            var commons = new List<FilterCodeBlock>();
+            var passes = new List<FilterPass>();
 
             foreach (var block in blocks)
             {
@@ -84,7 +84,7 @@ namespace NeeView.SuperResolution
             }
 
             Validate(context, when, parameters, textures, samplers, passes);
-            return new SrEffect(path, description, fp16, when, parameters, textures, samplers, commons, passes);
+            return new FilterEffect(path, description, fp16, when, parameters, textures, samplers, commons, passes);
         }
 
 
@@ -92,9 +92,9 @@ namespace NeeView.SuperResolution
         {
             public string Path { get; } = path;
 
-            public SrException Error(int line, string message)
+            public FilterException Error(int line, string message)
             {
-                return new SrException($"{System.IO.Path.GetFileName(Path)}({line}): {message}");
+                return new FilterException($"{System.IO.Path.GetFileName(Path)}({line}): {message}");
             }
         }
 
@@ -108,7 +108,7 @@ namespace NeeView.SuperResolution
             public List<Directive> Directives { get; } = new();
             public List<string> CodeLines { get; } = new();
             public bool CodeStarted { get; set; }
-            public SrCodeBlock Code => new(string.Join("\n", CodeLines), Line + 1);
+            public FilterCodeBlock Code => new(string.Join("\n", CodeLines), Line + 1);
 
             public Directive? Find(string key) => Directives.LastOrDefault(e => e.Key == key);
 
@@ -169,7 +169,7 @@ namespace NeeView.SuperResolution
             return blocks;
         }
 
-        private static void ParseHeader(Block block, Context context, out string? description, out bool fp16, out SrExpression? when)
+        private static void ParseHeader(Block block, Context context, out string? description, out bool fp16, out FilterExpression? when)
         {
             description = null;
             fp16 = false;
@@ -222,14 +222,14 @@ namespace NeeView.SuperResolution
             }
         }
 
-        private static SrParameter ParseParameter(Block block, Context context)
+        private static FilterParameter ParseParameter(Block block, Context context)
         {
             var m = ParameterDeclarationRegex().Match(SingleStatement(block, context, "a 'float name;' or 'int name;' declaration"));
             if (!m.Success)
             {
                 throw context.Error(block.Line, "//!PARAMETER needs a 'float name;' or 'int name;' declaration");
             }
-            var type = m.Groups[1].Value == "int" ? SrParameterType.Int : SrParameterType.Float;
+            var type = m.Groups[1].Value == "int" ? FilterParameterType.Int : FilterParameterType.Float;
             var name = m.Groups[2].Value;
 
             string? label = null;
@@ -254,11 +254,11 @@ namespace NeeView.SuperResolution
             {
                 throw context.Error(block.Line, $"parameter '{name}': //!DEFAULT must lie within //!MIN and //!MAX");
             }
-            return new SrParameter(name, type, label ?? name, def.Value, min.Value, max.Value,
-                step ?? (type == SrParameterType.Int ? 1.0 : (max.Value - min.Value) / 100.0));
+            return new FilterParameter(name, type, label ?? name, def.Value, min.Value, max.Value,
+                step ?? (type == FilterParameterType.Int ? 1.0 : (max.Value - min.Value) / 100.0));
         }
 
-        private static SrTexture ParseTexture(Block block, Context context)
+        private static FilterTexture ParseTexture(Block block, Context context)
         {
             var m = TextureDeclarationRegex().Match(SingleStatement(block, context, "a 'Texture2D name;' declaration"));
             if (!m.Success)
@@ -267,7 +267,7 @@ namespace NeeView.SuperResolution
             }
             var name = m.Groups[1].Value;
 
-            SrExpression? width = null, height = null;
+            FilterExpression? width = null, height = null;
             string? format = null;
             foreach (var d in block.Directives)
             {
@@ -281,16 +281,16 @@ namespace NeeView.SuperResolution
                 }
             }
 
-            if (name == SrEffect.InputName)
+            if (name == FilterEffect.InputName)
             {
                 if (width is not null || height is not null || format is not null)
                 {
                     throw context.Error(block.Line, "INPUT is provided by NeeView and takes no //!WIDTH, //!HEIGHT or //!FORMAT");
                 }
-                return new SrTexture(name, null, null, SrFormats.Default, block.Line);
+                return new FilterTexture(name, null, null, FilterFormats.Default, block.Line);
             }
 
-            if (name == SrEffect.OutputName)
+            if (name == FilterEffect.OutputName)
             {
                 if (format is not null)
                 {
@@ -301,32 +301,32 @@ namespace NeeView.SuperResolution
                     throw context.Error(block.Line, "OUTPUT needs both //!WIDTH and //!HEIGHT, or neither (= target size)");
                 }
                 // No size given: OUTPUT is the target size (FORMAT.md §5).
-                width ??= SrExpression.Parse("TARGET_WIDTH");
-                height ??= SrExpression.Parse("TARGET_HEIGHT");
-                return new SrTexture(name, width, height, SrFormats.Default, block.Line);
+                width ??= FilterExpression.Parse("TARGET_WIDTH");
+                height ??= FilterExpression.Parse("TARGET_HEIGHT");
+                return new FilterTexture(name, width, height, FilterFormats.Default, block.Line);
             }
 
             if (width is null || height is null)
             {
                 throw context.Error(block.Line, $"texture '{name}' needs //!WIDTH and //!HEIGHT");
             }
-            format ??= SrFormats.Default;
-            if (!SrFormats.IsSupported(format))
+            format ??= FilterFormats.Default;
+            if (!FilterFormats.IsSupported(format))
             {
-                throw context.Error(block.Line, $"texture '{name}': unsupported //!FORMAT '{format}' (supported: {string.Join(", ", SrFormats.Names)})");
+                throw context.Error(block.Line, $"texture '{name}': unsupported //!FORMAT '{format}' (supported: {string.Join(", ", FilterFormats.Names)})");
             }
-            return new SrTexture(name, width, height, format, block.Line);
+            return new FilterTexture(name, width, height, format, block.Line);
         }
 
-        private static SrSampler ParseSampler(Block block, Context context)
+        private static FilterSampler ParseSampler(Block block, Context context)
         {
             var m = SamplerDeclarationRegex().Match(SingleStatement(block, context, "a 'SamplerState name;' declaration"));
             if (!m.Success)
             {
                 throw context.Error(block.Line, "//!SAMPLER needs a 'SamplerState name;' declaration");
             }
-            var filter = SrFilter.Linear;
-            var address = SrAddress.Clamp;
+            var filter = SamplerFilter.Linear;
+            var address = SamplerAddress.Clamp;
             foreach (var d in block.Directives)
             {
                 switch (d.Key)
@@ -334,16 +334,16 @@ namespace NeeView.SuperResolution
                     case "FILTER":
                         filter = d.Value switch
                         {
-                            "POINT" => SrFilter.Point,
-                            "LINEAR" => SrFilter.Linear,
+                            "POINT" => SamplerFilter.Point,
+                            "LINEAR" => SamplerFilter.Linear,
                             _ => throw context.Error(d.Line, $"//!FILTER must be POINT or LINEAR, not '{d.Value}'"),
                         };
                         break;
                     case "ADDRESS":
                         address = d.Value switch
                         {
-                            "CLAMP" => SrAddress.Clamp,
-                            "WRAP" => SrAddress.Wrap,
+                            "CLAMP" => SamplerAddress.Clamp,
+                            "WRAP" => SamplerAddress.Wrap,
                             _ => throw context.Error(d.Line, $"//!ADDRESS must be CLAMP or WRAP, not '{d.Value}'"),
                         };
                         break;
@@ -351,10 +351,10 @@ namespace NeeView.SuperResolution
                         throw context.Error(d.Line, $"unknown directive //!{d.Key} in //!SAMPLER");
                 }
             }
-            return new SrSampler(m.Groups[1].Value, filter, address);
+            return new FilterSampler(m.Groups[1].Value, filter, address);
         }
 
-        private static SrPass ParsePass(Block block, Context context)
+        private static FilterPass ParsePass(Block block, Context context)
         {
             if (!int.TryParse(block.Argument, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
             {
@@ -362,7 +362,7 @@ namespace NeeView.SuperResolution
             }
 
             string? description = null;
-            var style = SrPassStyle.CS;
+            var style = FilterPassStyle.CS;
             var inputs = new List<string>();
             var outputs = new List<string>();
             int[]? blockSize = null;
@@ -379,8 +379,8 @@ namespace NeeView.SuperResolution
                     case "STYLE":
                         style = d.Value switch
                         {
-                            "PS" => SrPassStyle.PS,
-                            "CS" => SrPassStyle.CS,
+                            "PS" => FilterPassStyle.PS,
+                            "CS" => FilterPassStyle.CS,
                             _ => throw context.Error(d.Line, $"//!STYLE must be PS or CS, not '{d.Value}'"),
                         };
                         break;
@@ -411,7 +411,7 @@ namespace NeeView.SuperResolution
             }
 
             int blockWidth = 0, blockHeight = 0, threadsX = 8, threadsY = 8, threadsZ = 1;
-            if (style == SrPassStyle.CS)
+            if (style == FilterPassStyle.CS)
             {
                 if (blockSize is null || threads is null)
                 {
@@ -428,11 +428,11 @@ namespace NeeView.SuperResolution
                 throw context.Error(block.Line, $"pass {number}: a PS pass can have at most 8 outputs");
             }
 
-            return new SrPass(number, description, style, inputs, outputs, blockWidth, blockHeight, threadsX, threadsY, threadsZ, deferred, block.Code);
+            return new FilterPass(number, description, style, inputs, outputs, blockWidth, blockHeight, threadsX, threadsY, threadsZ, deferred, block.Code);
         }
 
 
-        private static void Validate(Context context, SrExpression? when, List<SrParameter> parameters, List<SrTexture> textures, List<SrSampler> samplers, List<SrPass> passes)
+        private static void Validate(Context context, FilterExpression? when, List<FilterParameter> parameters, List<FilterTexture> textures, List<FilterSampler> samplers, List<FilterPass> passes)
         {
             // Names: valid identifiers, unique, not reserved.
             var names = new Dictionary<string, string>();
@@ -451,18 +451,18 @@ namespace NeeView.SuperResolution
             foreach (var t in textures) AddName(t.Name, "texture", t.Line);
             foreach (var s in samplers) AddName(s.Name, "sampler", 1);
 
-            if (!textures.Any(e => e.Name == SrEffect.InputName))
+            if (!textures.Any(e => e.Name == FilterEffect.InputName))
             {
                 throw context.Error(1, "missing '//!TEXTURE Texture2D INPUT;'");
             }
-            var output = textures.FirstOrDefault(e => e.Name == SrEffect.OutputName)
+            var output = textures.FirstOrDefault(e => e.Name == FilterEffect.OutputName)
                 ?? throw context.Error(1, "missing '//!TEXTURE Texture2D OUTPUT;'");
 
             // Variables in expressions.
             CheckVariables(context, output.Line, output.Width!, s_sizeVariables);
             CheckVariables(context, output.Line, output.Height!, s_sizeVariables);
             var withOutput = s_sizeVariables.Concat(s_outputVariables).ToArray();
-            foreach (var t in textures.Where(e => e.Name != SrEffect.InputName && e.Name != SrEffect.OutputName))
+            foreach (var t in textures.Where(e => e.Name != FilterEffect.InputName && e.Name != FilterEffect.OutputName))
             {
                 CheckVariables(context, t.Line, t.Width!, withOutput);
                 CheckVariables(context, t.Line, t.Height!, withOutput);
@@ -490,7 +490,7 @@ namespace NeeView.SuperResolution
                 {
                     if (!textureNames.Contains(name)) throw context.Error(line, $"pass {pass.Number}: unknown texture '{name}'");
                 }
-                if (pass.Outputs.Contains(SrEffect.InputName))
+                if (pass.Outputs.Contains(FilterEffect.InputName))
                 {
                     throw context.Error(line, $"pass {pass.Number}: INPUT cannot be written");
                 }
@@ -503,7 +503,7 @@ namespace NeeView.SuperResolution
                 {
                     throw context.Error(line, $"pass {pass.Number}: a texture is listed twice");
                 }
-                if (pass.Deferred && (pass.Outputs.Count != 1 || pass.Outputs[0] != SrEffect.OutputName))
+                if (pass.Deferred && (pass.Outputs.Count != 1 || pass.Outputs[0] != FilterEffect.OutputName))
                 {
                     throw context.Error(line, $"pass {pass.Number}: a //!DEFERRED pass must write OUTPUT and nothing else");
                 }
@@ -514,7 +514,7 @@ namespace NeeView.SuperResolution
             }
         }
 
-        private static void CheckVariables(Context context, int line, SrExpression expression, string[] allowed)
+        private static void CheckVariables(Context context, int line, FilterExpression expression, string[] allowed)
         {
             foreach (var name in expression.Variables)
             {
@@ -536,13 +536,13 @@ namespace NeeView.SuperResolution
             return code;
         }
 
-        private static SrExpression ParseExpression(Directive d, Context context)
+        private static FilterExpression ParseExpression(Directive d, Context context)
         {
             try
             {
-                return SrExpression.Parse(d.Value);
+                return FilterExpression.Parse(d.Value);
             }
-            catch (SrException ex)
+            catch (FilterException ex)
             {
                 throw context.Error(d.Line, ex.Message);
             }

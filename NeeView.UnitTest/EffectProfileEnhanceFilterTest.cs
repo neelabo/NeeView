@@ -4,9 +4,9 @@ using Xunit.Abstractions;
 namespace NeeView.UnitTest
 {
     /// <summary>
-    /// Super-resolution settings as part of an effect profile: Store/Restore, saving and comparison.
+    /// Enhance filter settings as part of an effect profile: Store/Restore, saving and comparison.
     /// </summary>
-    public class EffectProfileSuperResolutionTest
+    public class EffectProfileEnhanceFilterTest
     {
         private const string UpscaleM = "Anime4K/Anime4K_Upscale_CNN_x2_M";
         private const string ClampHighlights = "Anime4K/Anime4K_Clamp_Highlights";
@@ -14,7 +14,7 @@ namespace NeeView.UnitTest
         private readonly ITestOutputHelper _output;
 
 
-        public EffectProfileSuperResolutionTest(ITestOutputHelper output)
+        public EffectProfileEnhanceFilterTest(ITestOutputHelper output)
         {
             _output = output;
         }
@@ -24,7 +24,7 @@ namespace NeeView.UnitTest
         public void StoreAndRestoreDeepCopy()
         {
             var source = new Config();
-            SetLayers(source.SuperResolution);
+            SetLayers(source.ImageEnhanceFilter);
 
             var profile = new EffectProfile(1) { Name = "Test" };
             profile.Store(source);
@@ -32,18 +32,18 @@ namespace NeeView.UnitTest
             var target = new Config();
             profile.Restore(target);
 
-            AssertLayers(profile.SuperResolution);
-            AssertLayers(target.SuperResolution);
-            Assert.True(source.SuperResolution.Equals(target.SuperResolution));
-            AssertNotShared(source.SuperResolution, profile.SuperResolution);
-            AssertNotShared(profile.SuperResolution, target.SuperResolution);
+            AssertLayers(profile.ImageEnhanceFilter);
+            AssertLayers(target.ImageEnhanceFilter);
+            Assert.True(source.ImageEnhanceFilter.Equals(target.ImageEnhanceFilter));
+            AssertNotShared(source.ImageEnhanceFilter, profile.ImageEnhanceFilter);
+            AssertNotShared(profile.ImageEnhanceFilter, target.ImageEnhanceFilter);
 
             // Changing one side must not change the others.
-            target.SuperResolution.Layers[0].SetParameter("strength", 0.75);
-            target.SuperResolution.Layers[1].IsEnabled = true;
-            source.SuperResolution.Layers.RemoveAt(1);
+            target.ImageEnhanceFilter.Layers[0].SetParameter("strength", 0.75);
+            target.ImageEnhanceFilter.Layers[1].IsEnabled = true;
+            source.ImageEnhanceFilter.Layers.RemoveAt(1);
 
-            AssertLayers(profile.SuperResolution);
+            AssertLayers(profile.ImageEnhanceFilter);
         }
 
         [Fact]
@@ -56,7 +56,7 @@ namespace NeeView.UnitTest
             var result = JsonSerializer.Deserialize<EffectProfile>(json, UserSettingTools.GetDeserializeOptions());
 
             Assert.NotNull(result);
-            AssertLayers(result.SuperResolution);
+            AssertLayers(result.ImageEnhanceFilter);
             Assert.True(profile.ValueEquals(result));
         }
 
@@ -71,11 +71,11 @@ namespace NeeView.UnitTest
             var json = JsonSerializer.Serialize(profile, UserSettingTools.GetSerializeOptions());
             _output.WriteLine(json);
 
-            Assert.DoesNotContain(nameof(EffectProfile.SuperResolution), json);
+            Assert.DoesNotContain(nameof(EffectProfile.ImageEnhanceFilter), json);
         }
 
         [Fact]
-        public void OldProfileWithoutSuperResolution()
+        public void OldProfileWithoutEnhanceFilter()
         {
             var json = """{ "Id": 1, "Name": "Old", "ImageTrim": { "IsEnabled": true } }""";
 
@@ -83,7 +83,7 @@ namespace NeeView.UnitTest
 
             Assert.NotNull(result);
             Assert.True(result.ImageTrim.IsEnabled);
-            Assert.True(result.SuperResolution.Equals(new SuperResolutionConfig()));
+            Assert.True(result.ImageEnhanceFilter.Equals(new ImageEnhanceFilterConfig()));
         }
 
         [Fact]
@@ -96,7 +96,7 @@ namespace NeeView.UnitTest
             Assert.True(a.ValueEquals(b));
             Assert.Equal(comparer.GetHashCode(a), comparer.GetHashCode(b));
 
-            b.SuperResolution.Layers[0].SetParameter("strength", 0.75);
+            b.ImageEnhanceFilter.Layers[0].SetParameter("strength", 0.75);
 
             Assert.False(a.ValueEquals(b));
         }
@@ -105,24 +105,24 @@ namespace NeeView.UnitTest
         private static EffectProfile CreateProfile()
         {
             var profile = new EffectProfile(1) { Name = "Test" };
-            SetLayers(profile.SuperResolution);
+            SetLayers(profile.ImageEnhanceFilter);
             return profile;
         }
 
         /// <summary>
         /// Enabled, two layers: the first has a parameter, the second is disabled.
         /// </summary>
-        private static void SetLayers(SuperResolutionConfig config)
+        private static void SetLayers(ImageEnhanceFilterConfig config)
         {
             config.IsEnabled = true;
 
-            var first = new SuperResolutionLayer { EffectId = UpscaleM };
+            var first = new EnhanceFilterLayer { EffectId = UpscaleM };
             first.SetParameter("strength", 0.25);
             config.Layers.Add(first);
-            config.Layers.Add(new SuperResolutionLayer { EffectId = ClampHighlights, IsEnabled = false });
+            config.Layers.Add(new EnhanceFilterLayer { EffectId = ClampHighlights, IsEnabled = false });
         }
 
-        private static void AssertLayers(SuperResolutionConfig config)
+        private static void AssertLayers(ImageEnhanceFilterConfig config)
         {
             Assert.True(config.IsEnabled);
             Assert.Equal([UpscaleM, ClampHighlights], config.Layers.Select(e => e.EffectId));
@@ -132,7 +132,7 @@ namespace NeeView.UnitTest
             Assert.Empty(config.Layers[1].Parameters);
         }
 
-        private static void AssertNotShared(SuperResolutionConfig a, SuperResolutionConfig b)
+        private static void AssertNotShared(ImageEnhanceFilterConfig a, ImageEnhanceFilterConfig b)
         {
             Assert.NotSame(a.Layers, b.Layers);
             Assert.NotSame(a.Layers[0], b.Layers[0]);

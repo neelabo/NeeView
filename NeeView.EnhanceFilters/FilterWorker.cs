@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Threading;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
     /// Runs filter chains on a dedicated thread that owns the D3D11 device (DESIGN.md §4.4).
@@ -10,29 +10,29 @@ namespace NeeView.SuperResolution
     /// <remarks>
     /// The device is created on first use and recreated after it is lost. High-priority jobs
     /// (the page on screen) run before low-priority jobs (prefetch). Compile effects with
-    /// <see cref="SrShaderCompiler.CompileEffect"/> before calling <see cref="Run"/> so that
+    /// <see cref="ShaderCompiler.CompileEffect"/> before calling <see cref="Run"/> so that
     /// compilation does not hold up the GPU queue.
     /// </remarks>
-    public sealed class SrWorker : IDisposable
+    public sealed class FilterWorker : IDisposable
     {
-        private readonly SrShaderCompiler _compiler;
+        private readonly ShaderCompiler _compiler;
         private readonly bool _forceWarp;
         private readonly object _lock = new();
         private readonly LinkedList<Job> _high = new();
         private readonly LinkedList<Job> _low = new();
         private readonly Thread _thread;
-        private SrDevice? _device;
-        private SrRunner? _runner;
+        private GpuDevice? _device;
+        private FilterRunner? _runner;
         private bool _disposed;
 
 
-        public SrWorker(SrShaderCompiler compiler, bool forceWarp = false)
+        public FilterWorker(ShaderCompiler compiler, bool forceWarp = false)
         {
             _compiler = compiler;
             _forceWarp = forceWarp;
             _thread = new Thread(WorkerLoop)
             {
-                Name = "NeeView.SuperResolution",
+                Name = "NeeView.EnhanceFilters",
                 IsBackground = true,
             };
             _thread.Start();
@@ -51,8 +51,8 @@ namespace NeeView.SuperResolution
         /// </summary>
         /// <returns>The result, or null when no layer ran.</returns>
         /// <exception cref="OperationCanceledException">Canceled before or while running.</exception>
-        /// <exception cref="SrException">The chain failed (the device is recreated for the next job if it was lost).</exception>
-        public SrImage? Run(SrImage image, int targetWidth, int targetHeight, IReadOnlyList<SrLayer> layers, bool highPriority, CancellationToken token)
+        /// <exception cref="FilterException">The chain failed (the device is recreated for the next job if it was lost).</exception>
+        public FilterImage? Run(FilterImage image, int targetWidth, int targetHeight, IReadOnlyList<FilterLayer> layers, bool highPriority, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             var job = new Job(image, targetWidth, targetHeight, layers, token);
@@ -94,16 +94,16 @@ namespace NeeView.SuperResolution
         }
 
 
-        private sealed class Job(SrImage image, int targetWidth, int targetHeight, IReadOnlyList<SrLayer> layers, CancellationToken token)
+        private sealed class Job(FilterImage image, int targetWidth, int targetHeight, IReadOnlyList<FilterLayer> layers, CancellationToken token)
         {
-            public SrImage Image { get; } = image;
+            public FilterImage Image { get; } = image;
             public int TargetWidth { get; } = targetWidth;
             public int TargetHeight { get; } = targetHeight;
-            public IReadOnlyList<SrLayer> Layers { get; } = layers;
+            public IReadOnlyList<FilterLayer> Layers { get; } = layers;
             public CancellationToken Token { get; } = token;
             public ManualResetEventSlim Done { get; } = new(false);
             public bool Started { get; set; }
-            public SrImage? Result { get; set; }
+            public FilterImage? Result { get; set; }
             public Exception? Error { get; set; }
         }
 
@@ -130,14 +130,14 @@ namespace NeeView.SuperResolution
                     job.Token.ThrowIfCancellationRequested();
                     if (_runner is null)
                     {
-                        _device = SrDevice.Create(_forceWarp);
-                        _runner = new SrRunner(_device, _compiler);
+                        _device = GpuDevice.Create(_forceWarp);
+                        _runner = new FilterRunner(_device, _compiler);
                         AdapterName = _device.AdapterName;
                         IsWarp = _device.IsWarp;
                     }
                     job.Result = _runner.Run(job.Image, job.TargetWidth, job.TargetHeight, job.Layers, job.Token);
                 }
-                catch (SrDeviceLostException ex)
+                catch (GpuDeviceLostException ex)
                 {
                     job.Error = ex;
                     ReleaseDevice();
@@ -170,8 +170,8 @@ namespace NeeView.SuperResolution
             {
                 if (_disposed) return;
                 _disposed = true;
-                foreach (var job in _high) { job.Error = new ObjectDisposedException(nameof(SrWorker)); job.Done.Set(); }
-                foreach (var job in _low) { job.Error = new ObjectDisposedException(nameof(SrWorker)); job.Done.Set(); }
+                foreach (var job in _high) { job.Error = new ObjectDisposedException(nameof(FilterWorker)); job.Done.Set(); }
+                foreach (var job in _low) { job.Error = new ObjectDisposedException(nameof(FilterWorker)); job.Done.Set(); }
                 _high.Clear();
                 _low.Clear();
                 Monitor.PulseAll(_lock);

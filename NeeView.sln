@@ -31,7 +31,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeeView.Susie.Server", "Nee
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeeLaboratory.Runtime", "NeeLaboratory.Runtime\NeeLaboratory.Runtime.csproj", "{D58D1CF3-E36C-41CC-9E58-B45DE7C1EFD2}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeeView.SuperResolution", "NeeView.SuperResolution\NeeView.SuperResolution.csproj", "{0F78CE69-2B0A-4A70-95B3-5F6689DCCAE3}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeeView.EnhanceFilters", "NeeView.EnhanceFilters\NeeView.EnhanceFilters.csproj", "{0F78CE69-2B0A-4A70-95B3-5F6689DCCAE3}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeeView.UnitTest", "NeeView.UnitTest\NeeView.UnitTest.csproj", "{9B417988-8D34-40CB-AE64-42B69701E290}"
 EndProject

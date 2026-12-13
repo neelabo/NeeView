@@ -3,14 +3,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
-    /// An effect file found by <see cref="SrEffectLibrary"/>.
+    /// An effect file found by <see cref="FilterLibrary"/>.
     /// </summary>
-    public sealed class SrEffectEntry
+    public sealed class FilterEntry
     {
-        public SrEffectEntry(string id, string path, string root, DateTime lastWriteTime, long length, SrEffect? effect, string? error)
+        public FilterEntry(string id, string path, string root, DateTime lastWriteTime, long length, FilterEffect? effect, string? error)
         {
             Id = id;
             Path = path;
@@ -33,7 +33,7 @@ namespace NeeView.SuperResolution
         public long Length { get; }
 
         /// <summary>The parsed effect, or null when the file has an error.</summary>
-        public SrEffect? Effect { get; }
+        public FilterEffect? Effect { get; }
 
         /// <summary>Parse error, or null.</summary>
         public string? Error { get; }
@@ -49,15 +49,15 @@ namespace NeeView.SuperResolution
     /// ID in an earlier folder (bundled folder first, user folder last). Files whose time stamp and
     /// size did not change since the last scan are not parsed again. Thread-safe.
     /// </remarks>
-    public sealed class SrEffectLibrary
+    public sealed class FilterLibrary
     {
         private readonly object _lock = new();
         private IReadOnlyList<string> _roots;
-        private Dictionary<string, SrEffectEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, FilterEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
         private bool _scanned;
 
 
-        public SrEffectLibrary(IEnumerable<string> roots)
+        public FilterLibrary(IEnumerable<string> roots)
         {
             _roots = roots.ToList();
         }
@@ -69,7 +69,7 @@ namespace NeeView.SuperResolution
         }
 
         /// <summary>All effects, sorted by ID. Scans on first use.</summary>
-        public IReadOnlyList<SrEffectEntry> Entries
+        public IReadOnlyList<FilterEntry> Entries
         {
             get
             {
@@ -100,7 +100,7 @@ namespace NeeView.SuperResolution
         }
 
         /// <summary>Finds an effect by ID (case-insensitive). Scans on first use.</summary>
-        public SrEffectEntry? Find(string id)
+        public FilterEntry? Find(string id)
         {
             lock (_lock)
             {
@@ -119,7 +119,7 @@ namespace NeeView.SuperResolution
         private void ScanCore()
         {
             var previous = _entries;
-            var entries = new Dictionary<string, SrEffectEntry>(StringComparer.OrdinalIgnoreCase);
+            var entries = new Dictionary<string, FilterEntry>(StringComparer.OrdinalIgnoreCase);
             foreach (var root in _roots)
             {
                 if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
@@ -145,13 +145,13 @@ namespace NeeView.SuperResolution
                         continue;
                     }
 
-                    SrEffect? effect = null;
+                    FilterEffect? effect = null;
                     string? error = null;
                     try
                     {
-                        effect = SrEffectParser.ParseFile(info.FullName);
+                        effect = FilterParser.ParseFile(info.FullName);
                     }
-                    catch (SrException ex)
+                    catch (FilterException ex)
                     {
                         error = ex.Message;
                     }
@@ -159,7 +159,7 @@ namespace NeeView.SuperResolution
                     {
                         error = ex.Message;
                     }
-                    entries[id] = new SrEffectEntry(id, info.FullName, root, info.LastWriteTimeUtc, info.Length, effect, error);
+                    entries[id] = new FilterEntry(id, info.FullName, root, info.LastWriteTimeUtc, info.Length, effect, error);
                 }
             }
             _entries = entries;

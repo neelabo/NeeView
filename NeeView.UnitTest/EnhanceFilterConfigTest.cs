@@ -1,14 +1,14 @@
 ﻿namespace NeeView.UnitTest
 {
     /// <summary>
-    /// Layer collection operations of <see cref="SuperResolutionConfig"/>.
+    /// Layer collection operations of <see cref="ImageEnhanceFilterConfig"/>.
     /// </summary>
-    public class SuperResolutionConfigTest
+    public class EnhanceFilterConfigTest
     {
         [Fact]
         public void CreateNewAddsAtTheEnd()
         {
-            var config = new SuperResolutionConfig();
+            var config = new ImageEnhanceFilterConfig();
 
             var first = config.CreateNew();
             var second = config.CreateNew();
@@ -25,8 +25,8 @@
         [Fact]
         public void CreateNewStopsAtTheLimit()
         {
-            var config = new SuperResolutionConfig();
-            for (int i = 0; i < SuperResolutionConfig.MaxLayerCount; i++)
+            var config = new ImageEnhanceFilterConfig();
+            for (int i = 0; i < ImageEnhanceFilterConfig.MaxLayerCount; i++)
             {
                 Assert.True(config.CanCreateNew());
                 Assert.NotNull(config.CreateNew());
@@ -83,7 +83,7 @@
         public void EqualLayersAreToldApartByInstance()
         {
             // Two new layers are equal by value; the operations must act on the given one.
-            var config = new SuperResolutionConfig();
+            var config = new ImageEnhanceFilterConfig();
             var first = config.CreateNew()!;
             var second = config.CreateNew()!;
 
@@ -106,7 +106,7 @@
             var count = 0;
             config.PropertyChanged += (s, e) =>
             {
-                if (e.PropertyName == nameof(SuperResolutionConfig.Layers)) count++;
+                if (e.PropertyName == nameof(ImageEnhanceFilterConfig.Layers)) count++;
             };
 
             config.MoveDown(config.Layers[0]);
@@ -123,9 +123,9 @@
         }
 
 
-        private static SuperResolutionConfig CreateConfig(params string[] effectIds)
+        private static ImageEnhanceFilterConfig CreateConfig(params string[] effectIds)
         {
-            var config = new SuperResolutionConfig();
+            var config = new ImageEnhanceFilterConfig();
             foreach (var id in effectIds)
             {
                 config.CreateNew()!.EffectId = id;
@@ -133,7 +133,7 @@
             return config;
         }
 
-        private static void AssertOrder(SuperResolutionConfig config, params string[] effectIds)
+        private static void AssertOrder(ImageEnhanceFilterConfig config, params string[] effectIds)
         {
             Assert.Equal(effectIds, config.Layers.Select(e => e.EffectId));
         }

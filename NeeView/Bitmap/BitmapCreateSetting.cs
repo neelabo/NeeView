@@ -23,8 +23,8 @@ namespace NeeView
         public ProcessImageSettings ProcessImageSettings { get; set; } = ProcessImageSettings.Default;
 
         /// <summary>
-        /// 超解析フィルター。null の場合は使用しない
+        /// 画質向上フィルター。null の場合は使用しない
         /// </summary>
-        public SuperResolutionConfig? SuperResolution { get; set; }
+        public ImageEnhanceFilterConfig? ImageEnhanceFilter { get; set; }
     }
 }

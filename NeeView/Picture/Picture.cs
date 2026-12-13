@@ -74,11 +74,11 @@ namespace NeeView
         // 画像生成に影響する設定のハッシュ値取得
         private static int GetEnvironmentHashCode()
         {
-            var superResolution = Config.Current.SuperResolution;
-            var superResolutionHash = superResolution.IsActive
-                ? HashCode.Combine(superResolution.GetEnvironmentHashCode(), SuperResolutionService.Current.Version, Config.Current.Shader.MaxInputPixels)
+            var enhanceFilter = Config.Current.ImageEnhanceFilter;
+            var enhanceFilterHash = enhanceFilter.IsActive
+                ? HashCode.Combine(enhanceFilter.GetEnvironmentHashCode(), EnhanceFilterService.Current.Version, Config.Current.EnhanceFilterSetting.MaxInputPixels)
                 : 0;
-            return HashCode.Combine(Config.Current.ImageResizeFilter.GetEnvironmentHashCode(), Config.Current.ImageCustomSize.GetEnvironmentHashCode(), superResolutionHash);
+            return HashCode.Combine(Config.Current.ImageResizeFilter.GetEnvironmentHashCode(), Config.Current.ImageCustomSize.GetEnvironmentHashCode(), enhanceFilterHash);
         }
 
         /// <summary>
@@ -185,9 +185,9 @@ namespace NeeView
             }
 
             // At any size, also the image's own size (an empty size): each filter decides by its own conditions.
-            if (Config.Current.SuperResolution.IsActive)
+            if (Config.Current.ImageEnhanceFilter.IsActive)
             {
-                setting.SuperResolution = Config.Current.SuperResolution;
+                setting.ImageEnhanceFilter = Config.Current.ImageEnhanceFilter;
             }
 
             return await MemoryControl.Current.RetryFuncWithMemoryCleanupAsync(_pictureSource.CreateImageSourceAsync(data, size, setting, token));

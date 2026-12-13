@@ -2,7 +2,7 @@
 using CommunityToolkit.Mvvm.Input;
 using NeeLaboratory.ComponentModel;
 using NeeView.Properties;
-using NeeView.SuperResolution;
+using NeeView.EnhanceFilters;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -12,40 +12,40 @@ using System.Windows.Input;
 namespace NeeView
 {
     /// <summary>
-    /// ViewModel of one super-resolution filter layer
+    /// ViewModel of one enhance filter layer
     /// </summary>
-    public partial class SuperResolutionLayerDocument : ObservableObject, IDisposable
+    public partial class EnhanceFilterLayerDocument : ObservableObject, IDisposable
     {
-        private readonly SuperResolutionConfig _config;
-        private readonly SuperResolutionLayer _layer;
+        private readonly ImageEnhanceFilterConfig _config;
+        private readonly EnhanceFilterLayer _layer;
         private readonly DisposableCollection _disposables = new();
-        private SrEffect? _parameterSource;
+        private FilterEffect? _parameterSource;
         private bool _disposedValue;
 
-        public SuperResolutionLayerDocument(SuperResolutionLayer layer)
+        public EnhanceFilterLayerDocument(EnhanceFilterLayer layer)
         {
-            _config = Config.Current.SuperResolution;
+            _config = Config.Current.ImageEnhanceFilter;
             _layer = layer;
 
-            _disposables.Add(layer.SubscribePropertyChanged(nameof(SuperResolutionLayer.IsEnabled),
+            _disposables.Add(layer.SubscribePropertyChanged(nameof(EnhanceFilterLayer.IsEnabled),
                 (s, e) => OnPropertyChanged(nameof(IsEnabled))));
 
             // Deferred: this may run while a menu item of this layer is being clicked.
-            _disposables.Add(layer.SubscribePropertyChanged(nameof(SuperResolutionLayer.EffectId),
+            _disposables.Add(layer.SubscribePropertyChanged(nameof(EnhanceFilterLayer.EffectId),
                 (s, e) => AppDispatcher.BeginInvoke(Update)));
 
-            _disposables.Add(layer.SubscribePropertyChanged(nameof(SuperResolutionLayer.Parameters),
+            _disposables.Add(layer.SubscribePropertyChanged(nameof(EnhanceFilterLayer.Parameters),
                 (s, e) => UpdateParameterValues()));
 
             _disposables.Add(_config.Layers.SubscribeCollectionChanged(
                 (s, e) => UpdateCanExecute()));
 
             // Refresh button, or the user filter folder was changed.
-            _disposables.Add(SuperResolutionService.Current.SubscribeEffectsChanged(
+            _disposables.Add(EnhanceFilterService.Current.SubscribeEffectsChanged(
                 (s, e) => AppDispatcher.BeginInvoke(Update)));
 
             // A filter failed to compile while a page was made.
-            _disposables.Add(SuperResolutionService.Current.SubscribeCompileErrorsChanged(
+            _disposables.Add(EnhanceFilterService.Current.SubscribeCompileErrorsChanged(
                 (s, e) => AppDispatcher.BeginInvoke(Update)));
 
             UpdateCanExecute();
@@ -63,7 +63,7 @@ namespace NeeView
         /// The filter menu: a submenu per folder, then the filters of the folder (as in Magpie)
         /// </summary>
         [ObservableProperty]
-        public partial List<SuperResolutionFilterNode> FilterMenu { get; private set; } = new();
+        public partial List<EnhanceFilterMenuNode> FilterMenu { get; private set; } = new();
 
         /// <summary>
         /// Name of the selected filter, or null when no filter is selected
@@ -88,7 +88,7 @@ namespace NeeView
         public partial string? StatusDetail { get; private set; }
 
         [ObservableProperty]
-        public partial List<SuperResolutionParameterItem> Parameters { get; private set; } = new();
+        public partial List<EnhanceFilterParameterItem> Parameters { get; private set; } = new();
 
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(MoveUpCommand))]
@@ -154,15 +154,15 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
-            var service = SuperResolutionService.Current;
+            var service = EnhanceFilterService.Current;
             var filters = service.Library.Entries
-                .Select(e => SuperResolutionFilterItem.Create(e, service.GetError(e) is not null))
+                .Select(e => EnhanceFilterChoice.Create(e, service.GetError(e) is not null))
                 .ToList();
 
-            FilterMenu = SuperResolutionFilterNode.Build(filters, _layer.EffectId, id => _layer.EffectId = id, NaturalSort.Comparer);
+            FilterMenu = EnhanceFilterMenuNode.Build(filters, _layer.EffectId, id => _layer.EffectId = id, NaturalSort.Comparer);
 
             var current = filters.FirstOrDefault(e => string.Equals(e.Id, _layer.EffectId, StringComparison.OrdinalIgnoreCase));
-            FilterName = IsFilterEmpty ? null : (current ?? SuperResolutionFilterItem.CreateMissing(_layer.EffectId)).Name;
+            FilterName = IsFilterEmpty ? null : (current ?? EnhanceFilterChoice.CreateMissing(_layer.EffectId)).Name;
             OnPropertyChanged(nameof(FilterId));
             OnPropertyChanged(nameof(IsFilterEmpty));
 
@@ -171,18 +171,18 @@ namespace NeeView
 
         private void UpdateFilterState()
         {
-            var service = SuperResolutionService.Current;
+            var service = EnhanceFilterService.Current;
             var entry = IsFilterEmpty ? null : service.Library.Find(_layer.EffectId);
             var error = entry is null ? null : service.GetError(entry);
 
             if (!IsFilterEmpty && entry is null)
             {
-                StatusMessage = TextResources.GetFormatString("Effect.SuperResolution.NotFound", _layer.EffectId);
+                StatusMessage = TextResources.GetFormatString("Effect.EnhanceFilter.NotFound", _layer.EffectId);
                 StatusDetail = null;
             }
             else if (error is not null)
             {
-                StatusMessage = TextResources.GetString("Effect.SuperResolution.Error");
+                StatusMessage = TextResources.GetString("Effect.EnhanceFilter.Error");
                 StatusDetail = error;
             }
             else
@@ -194,7 +194,7 @@ namespace NeeView
             UpdateParameters(entry?.Effect);
         }
 
-        private void UpdateParameters(SrEffect? effect)
+        private void UpdateParameters(FilterEffect? effect)
         {
             // An unchanged filter file keeps its instance: keep the rows.
             if (ReferenceEquals(effect, _parameterSource))
@@ -206,7 +206,7 @@ namespace NeeView
             _parameterSource = effect;
             Parameters = effect is null
                 ? new()
-                : effect.Parameters.Select(e => new SuperResolutionParameterItem(_layer, e)).ToList();
+                : effect.Parameters.Select(e => new EnhanceFilterParameterItem(_layer, e)).ToList();
         }
 
         private void UpdateParameterValues()
@@ -222,9 +222,9 @@ namespace NeeView
     /// <summary>
     /// An item of the filter menu of a layer: a folder (a submenu) or a filter
     /// </summary>
-    public class SuperResolutionFilterNode
+    public class EnhanceFilterMenuNode
     {
-        private SuperResolutionFilterNode(string name, string? id, List<SuperResolutionFilterNode>? children, bool isChecked, ICommand? selectCommand)
+        private EnhanceFilterMenuNode(string name, string? id, List<EnhanceFilterMenuNode>? children, bool isChecked, ICommand? selectCommand)
         {
             Name = name;
             Id = id;
@@ -243,7 +243,7 @@ namespace NeeView
         /// <summary>
         /// Items of a folder, or null for a filter
         /// </summary>
-        public List<SuperResolutionFilterNode>? Children { get; }
+        public List<EnhanceFilterMenuNode>? Children { get; }
 
         public bool IsFolder => Children is not null;
 
@@ -263,19 +263,19 @@ namespace NeeView
         /// </summary>
         /// <param name="selectedId">ID of the selected filter (checked)</param>
         /// <param name="select">Called with the ID of the filter chosen in the menu</param>
-        public static List<SuperResolutionFilterNode> Build(IEnumerable<SuperResolutionFilterItem> filters, string? selectedId, Action<string> select, IComparer<string> comparer)
+        public static List<EnhanceFilterMenuNode> Build(IEnumerable<EnhanceFilterChoice> filters, string? selectedId, Action<string> select, IComparer<string> comparer)
         {
             var items = filters.Select(e => (Path: e.Id.Split('/'), Item: e)).ToList();
             return BuildLevel(items, 0, selectedId, select, comparer);
         }
 
-        private static List<SuperResolutionFilterNode> BuildLevel(List<(string[] Path, SuperResolutionFilterItem Item)> items, int depth, string? selectedId, Action<string> select, IComparer<string> comparer)
+        private static List<EnhanceFilterMenuNode> BuildLevel(List<(string[] Path, EnhanceFilterChoice Item)> items, int depth, string? selectedId, Action<string> select, IComparer<string> comparer)
         {
             var folders = items
                 .Where(e => e.Path.Length > depth + 1)
                 .GroupBy(e => e.Path[depth], StringComparer.OrdinalIgnoreCase)
                 .OrderBy(e => e.Key, comparer)
-                .Select(e => new SuperResolutionFilterNode(e.First().Path[depth], null, BuildLevel(e.ToList(), depth + 1, selectedId, select, comparer), false, null));
+                .Select(e => new EnhanceFilterMenuNode(e.First().Path[depth], null, BuildLevel(e.ToList(), depth + 1, selectedId, select, comparer), false, null));
 
             var files = items
                 .Where(e => e.Path.Length == depth + 1)
@@ -285,7 +285,7 @@ namespace NeeView
                 {
                     var id = e.Item.Id;
                     var isChecked = string.Equals(id, selectedId, StringComparison.OrdinalIgnoreCase);
-                    return new SuperResolutionFilterNode(e.Item.Name, id, null, isChecked, new RelayCommand(() => select(id)));
+                    return new EnhanceFilterMenuNode(e.Item.Name, id, null, isChecked, new RelayCommand(() => select(id)));
                 });
 
             return folders.Concat(files).ToList();
@@ -296,9 +296,9 @@ namespace NeeView
     /// <summary>
     /// A filter of the library, as shown to the user
     /// </summary>
-    public class SuperResolutionFilterItem
+    public class EnhanceFilterChoice
     {
-        private SuperResolutionFilterItem(string id, string name, bool isMissing)
+        private EnhanceFilterChoice(string id, string name, bool isMissing)
         {
             Id = id;
             Name = name;
@@ -315,17 +315,17 @@ namespace NeeView
         public bool IsMissing { get; }
 
         /// <param name="hasError">The filter file is broken or does not compile</param>
-        public static SuperResolutionFilterItem Create(SrEffectEntry entry, bool hasError)
+        public static EnhanceFilterChoice Create(FilterEntry entry, bool hasError)
         {
             var name = hasError
-                ? entry.DisplayName + " " + TextResources.GetString("Effect.SuperResolution.ErrorSuffix")
+                ? entry.DisplayName + " " + TextResources.GetString("Effect.EnhanceFilter.ErrorSuffix")
                 : entry.DisplayName;
-            return new SuperResolutionFilterItem(entry.Id, name, false);
+            return new EnhanceFilterChoice(entry.Id, name, false);
         }
 
-        public static SuperResolutionFilterItem CreateMissing(string id)
+        public static EnhanceFilterChoice CreateMissing(string id)
         {
-            return new SuperResolutionFilterItem(id, TextResources.GetFormatString("Effect.SuperResolution.NotFound", id), true);
+            return new EnhanceFilterChoice(id, TextResources.GetFormatString("Effect.EnhanceFilter.NotFound", id), true);
         }
     }
 
@@ -333,12 +333,12 @@ namespace NeeView
     /// <summary>
     /// ViewModel of one filter parameter of a layer
     /// </summary>
-    public partial class SuperResolutionParameterItem : ObservableObject
+    public partial class EnhanceFilterParameterItem : ObservableObject
     {
-        private readonly SuperResolutionLayer _layer;
-        private readonly SrParameter _parameter;
+        private readonly EnhanceFilterLayer _layer;
+        private readonly FilterParameter _parameter;
 
-        public SuperResolutionParameterItem(SuperResolutionLayer layer, SrParameter parameter)
+        public EnhanceFilterParameterItem(EnhanceFilterLayer layer, FilterParameter parameter)
         {
             _layer = layer;
             _parameter = parameter;
@@ -404,7 +404,7 @@ namespace NeeView
         private double Normalize(double value)
         {
             // Rounding removes the noise of slider steps (0.30000000000000004).
-            var rounded = _parameter.Type == SrParameterType.Int ? Math.Round(value) : Math.Round(value, 10);
+            var rounded = _parameter.Type == FilterParameterType.Int ? Math.Round(value) : Math.Round(value, 10);
             return Math.Clamp(rounded, Minimum, Maximum);
         }
     }

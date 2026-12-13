@@ -7,7 +7,7 @@ using ProcessImageSettings = PhotoSauce.MagicScaler.ProcessImageSettings;
 namespace NeeView.UnitTest
 {
     /// <summary>
-    /// Resizing pixels in memory with MagicScaler (used after the super-resolution filters).
+    /// Resizing pixels in memory with MagicScaler (used after the enhance filters).
     /// </summary>
     public class BgraPixelSourceTest
     {

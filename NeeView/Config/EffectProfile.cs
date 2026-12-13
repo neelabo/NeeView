@@ -34,7 +34,7 @@ namespace NeeView
         public ImageTrimConfig ImageTrim { get; set; } = new();
         public ImageDotKeepConfig ImageDotKeep { get; set; } = new();
         public ImageResizeFilterConfig ImageResizeFilter { get; set; } = new();
-        public SuperResolutionConfig SuperResolution { get; set; } = new();
+        public ImageEnhanceFilterConfig ImageEnhanceFilter { get; set; } = new();
         public ImageGridConfig ImageGrid { get; set; } = new();
         public ImageEffectConfig ImageEffect { get; set; } = new();
 
@@ -47,7 +47,7 @@ namespace NeeView
             ObjectMerge.Merge(ImageTrim, config.ImageTrim);
             ObjectMerge.Merge(ImageDotKeep, config.ImageDotKeep);
             ObjectMerge.Merge(ImageResizeFilter, config.ImageResizeFilter);
-            ObjectMerge.Merge(SuperResolution, config.SuperResolution);
+            ObjectMerge.Merge(ImageEnhanceFilter, config.ImageEnhanceFilter);
             ObjectMerge.Merge(ImageGrid, config.ImageGrid);
             ObjectMerge.Merge(ImageEffect, config.ImageEffect);
         }
@@ -60,7 +60,7 @@ namespace NeeView
             ObjectMerge.Merge(config.ImageTrim, ImageTrim);
             ObjectMerge.Merge(config.ImageDotKeep, ImageDotKeep);
             ObjectMerge.Merge(config.ImageResizeFilter, ImageResizeFilter);
-            ObjectMerge.Merge(config.SuperResolution, SuperResolution);
+            ObjectMerge.Merge(config.ImageEnhanceFilter, ImageEnhanceFilter);
             ObjectMerge.Merge(config.ImageGrid, ImageGrid);
             ObjectMerge.Merge(config.ImageEffect, ImageEffect);
         }
@@ -77,7 +77,7 @@ namespace NeeView
                 && Equals(this.ImageTrim, other.ImageTrim)
                 && Equals(this.ImageDotKeep, other.ImageDotKeep)
                 && Equals(this.ImageResizeFilter, other.ImageResizeFilter)
-                && Equals(this.SuperResolution, other.SuperResolution)
+                && Equals(this.ImageEnhanceFilter, other.ImageEnhanceFilter)
                 && Equals(this.ImageGrid, other.ImageGrid)
                 && Equals(this.ImageEffect, other.ImageEffect)
                 ;
@@ -139,7 +139,7 @@ namespace NeeView
             hashCode.Add(obj.ImageTrim);
             hashCode.Add(obj.ImageDotKeep);
             hashCode.Add(obj.ImageResizeFilter);
-            hashCode.Add(obj.SuperResolution);
+            hashCode.Add(obj.ImageEnhanceFilter);
             hashCode.Add(obj.ImageGrid);
             hashCode.Add(obj.ImageEffect);
             return hashCode.ToHashCode();

@@ -1,14 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
     /// 32-bit BGRA image with straight (non-premultiplied) alpha, rows packed (stride = width * 4).
     /// </summary>
-    public sealed class SrImage
+    public sealed class FilterImage
     {
-        public SrImage(int width, int height, byte[] pixels)
+        public FilterImage(int width, int height, byte[] pixels)
         {
             if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(width));
             if (pixels.Length < (long)width * height * 4) throw new ArgumentException("pixel buffer too small", nameof(pixels));
@@ -26,5 +26,5 @@ namespace NeeView.SuperResolution
     /// <summary>
     /// One layer of a filter chain: an effect and its parameter values (missing values use the defaults).
     /// </summary>
-    public sealed record class SrLayer(SrEffect Effect, IReadOnlyDictionary<string, double>? Parameters = null);
+    public sealed record class FilterLayer(FilterEffect Effect, IReadOnlyDictionary<string, double>? Parameters = null);
 }

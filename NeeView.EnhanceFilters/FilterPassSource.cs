@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
     /// Builds the complete HLSL source that is compiled for one pass (FORMAT.md §1, §8).
@@ -16,7 +16,7 @@ namespace NeeView.SuperResolution
     /// messages point at the effect file. #include "..." is expanded here (relative to the
     /// including file) so that the cache key covers included files too.
     /// </remarks>
-    public static partial class SrPassSource
+    public static partial class FilterPassSource
     {
         public const string EntryPoint = "__NV_Main";
         public const string Profile = "cs_5_0";
@@ -28,7 +28,7 @@ namespace NeeView.SuperResolution
         private static partial Regex PragmaOnceRegex();
 
 
-        public static string Build(SrEffect effect, SrPass pass)
+        public static string Build(FilterEffect effect, FilterPass pass)
         {
             var sb = new StringBuilder();
             sb.Append(Prelude(effect, pass));
@@ -39,7 +39,7 @@ namespace NeeView.SuperResolution
                 sb.AppendLine("{");
                 foreach (var p in effect.Parameters)
                 {
-                    sb.AppendLine($"    {(p.Type == SrParameterType.Int ? "int" : "float")} {p.Name};");
+                    sb.AppendLine($"    {(p.Type == FilterParameterType.Int ? "int" : "float")} {p.Name};");
                 }
                 sb.AppendLine("};");
             }
@@ -58,7 +58,7 @@ namespace NeeView.SuperResolution
             for (int i = 0; i < pass.Outputs.Count; i++)
             {
                 var type = HlslType(OutputComponents(effect, pass.Outputs[i]));
-                var name = pass.Style == SrPassStyle.CS ? pass.Outputs[i] : $"__NV_Out{i}";
+                var name = pass.Style == FilterPassStyle.CS ? pass.Outputs[i] : $"__NV_Out{i}";
                 sb.AppendLine($"RWTexture2D<{type}> {name} : register(u{i});");
             }
             for (int i = 0; i < effect.Samplers.Count; i++)
@@ -81,9 +81,9 @@ namespace NeeView.SuperResolution
         /// <summary>
         /// Number of components of an output texture (decides float / float2 / float3 / float4).
         /// </summary>
-        public static int OutputComponents(SrEffect effect, string name)
+        public static int OutputComponents(FilterEffect effect, string name)
         {
-            return name == SrEffect.OutputName ? 4 : SrFormats.Components(effect.GetTexture(name).Format);
+            return name == FilterEffect.OutputName ? 4 : FilterFormats.Components(effect.GetTexture(name).Format);
         }
 
         private static string HlslType(int components) => components == 1 ? "float" : $"float{components}";
@@ -97,7 +97,7 @@ namespace NeeView.SuperResolution
         };
 
 
-        private static string Prelude(SrEffect effect, SrPass pass)
+        private static string Prelude(FilterEffect effect, FilterPass pass)
         {
             var scalar = effect.Fp16 ? "min16float" : "float";
             var sb = new StringBuilder();
@@ -108,7 +108,7 @@ namespace NeeView.SuperResolution
             {
                 sb.AppendLine("#define MP_FP16");
             }
-            if (pass.Style == SrPassStyle.CS)
+            if (pass.Style == FilterPassStyle.CS)
             {
                 sb.AppendLine($"#define MP_BLOCK_WIDTH {pass.BlockWidth}");
                 sb.AppendLine($"#define MP_BLOCK_HEIGHT {pass.BlockHeight}");
@@ -168,10 +168,10 @@ namespace NeeView.SuperResolution
             return sb.ToString();
         }
 
-        private static string EntryPointCode(SrEffect effect, SrPass pass)
+        private static string EntryPointCode(FilterEffect effect, FilterPass pass)
         {
             var sb = new StringBuilder();
-            if (pass.Style == SrPassStyle.CS)
+            if (pass.Style == FilterPassStyle.CS)
             {
                 sb.AppendLine($"[numthreads({pass.ThreadsX}, {pass.ThreadsY}, {pass.ThreadsZ})]");
                 sb.AppendLine($"void {EntryPoint}(uint3 __NV_tid : SV_GroupThreadID, uint3 __NV_gid : SV_GroupID)");
@@ -205,7 +205,7 @@ namespace NeeView.SuperResolution
         }
 
 
-        private static void AppendCode(StringBuilder sb, SrCodeBlock block, string path, HashSet<string> included)
+        private static void AppendCode(StringBuilder sb, FilterCodeBlock block, string path, HashSet<string> included)
         {
             AppendCode(sb, block.Code, block.Line, path, included, 0);
         }
@@ -214,7 +214,7 @@ namespace NeeView.SuperResolution
         {
             if (depth > 16)
             {
-                throw new SrException($"{Path.GetFileName(path)}: #include nesting is too deep");
+                throw new FilterException($"{Path.GetFileName(path)}: #include nesting is too deep");
             }
 
             sb.AppendLine($"#line {firstLine} \"{LinePath(path)}\"");
@@ -227,12 +227,12 @@ namespace NeeView.SuperResolution
                 {
                     if (m.Groups[1].Value == "<")
                     {
-                        throw new SrException($"{Path.GetFileName(path)}({firstLine + i}): only #include \"file\" is supported");
+                        throw new FilterException($"{Path.GetFileName(path)}({firstLine + i}): only #include \"file\" is supported");
                     }
                     var target = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path) ?? ".", m.Groups[2].Value));
                     if (!File.Exists(target))
                     {
-                        throw new SrException($"{Path.GetFileName(path)}({firstLine + i}): cannot open include file '{m.Groups[2].Value}'");
+                        throw new FilterException($"{Path.GetFileName(path)}({firstLine + i}): cannot open include file '{m.Groups[2].Value}'");
                     }
                     var text = File.ReadAllText(target).TrimStart('﻿').Replace("\r\n", "\n").Replace('\r', '\n');
                     var once = text.Split('\n').Any(e => PragmaOnceRegex().IsMatch(e));

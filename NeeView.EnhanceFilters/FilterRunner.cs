@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
     /// Runs a chain of effect layers on an image (DESIGN.md §4.4, FORMAT.md §7–§9).
@@ -18,7 +18,7 @@ namespace NeeView.SuperResolution
     /// <see cref="Run"/> uses the device and must not be called from two threads at once.
     /// <see cref="Prepare"/> only compiles and may be called from any thread.
     /// </remarks>
-    public sealed class SrRunner : IDisposable
+    public sealed class FilterRunner : IDisposable
     {
         private const int MaxTextureSize = 16384;
 
@@ -42,22 +42,22 @@ namespace NeeView.SuperResolution
             }
             """;
 
-        private readonly SrDevice _device;
-        private readonly SrShaderCompiler _compiler;
+        private readonly GpuDevice _device;
+        private readonly ShaderCompiler _compiler;
         private readonly ID3D11Buffer _constants;
         private readonly ID3D11Buffer _packConstants;
 
         // Textures are reused across passes and runs instead of being created for every pass: a
         // released Direct3D resource is only destroyed when the context is flushed, so creating a
         // texture per pass made every run hold all of them (gigabytes for a large model).
-        private readonly Dictionary<(int, int, Format, bool), Stack<SrGpuTexture>> _pool = new();
+        private readonly Dictionary<(int, int, Format, bool), Stack<GpuTexture>> _pool = new();
         private readonly Dictionary<(int, int), ID3D11Texture2D> _staging = new();
         private readonly HashSet<(int, int)> _stagingUsed = new();
         private int _run;
         private bool _disposed;
 
 
-        public SrRunner(SrDevice device, SrShaderCompiler compiler)
+        public FilterRunner(GpuDevice device, ShaderCompiler compiler)
         {
             _device = device;
             _compiler = compiler;
@@ -66,7 +66,7 @@ namespace NeeView.SuperResolution
         }
 
 
-        public SrDevice Device => _device;
+        public GpuDevice Device => _device;
 
         /// <summary>Number of passes executed by the last <see cref="Run"/>.</summary>
         public int LastPassCount { get; private set; }
@@ -79,11 +79,11 @@ namespace NeeView.SuperResolution
 
 
         /// <summary>
-        /// Compiles every pass of an effect, or loads it from the cache (see <see cref="SrShaderCompiler.CompileEffect"/>).
+        /// Compiles every pass of an effect, or loads it from the cache (see <see cref="ShaderCompiler.CompileEffect"/>).
         /// Thread-safe; does not use the device.
         /// </summary>
-        /// <exception cref="SrException">A pass failed to compile.</exception>
-        public byte[][] Prepare(SrEffect effect) => _compiler.CompileEffect(effect);
+        /// <exception cref="FilterException">A pass failed to compile.</exception>
+        public byte[][] Prepare(FilterEffect effect) => _compiler.CompileEffect(effect);
 
         /// <summary>
         /// Runs the layers on an image.
@@ -92,9 +92,9 @@ namespace NeeView.SuperResolution
         /// <param name="targetWidth">Final target width (TARGET_WIDTH).</param>
         /// <param name="targetHeight">Final target height (TARGET_HEIGHT).</param>
         /// <returns>The result, or null when no layer ran (every //!WHEN was false).</returns>
-        /// <exception cref="SrException">An effect failed.</exception>
-        /// <exception cref="SrDeviceLostException">The device was removed; create a new one.</exception>
-        public SrImage? Run(SrImage image, int targetWidth, int targetHeight, IReadOnlyList<SrLayer> layers, CancellationToken token = default)
+        /// <exception cref="FilterException">An effect failed.</exception>
+        /// <exception cref="GpuDeviceLostException">The device was removed; create a new one.</exception>
+        public FilterImage? Run(FilterImage image, int targetWidth, int targetHeight, IReadOnlyList<FilterLayer> layers, CancellationToken token = default)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (targetWidth <= 0 || targetHeight <= 0) throw new ArgumentOutOfRangeException(nameof(targetWidth));
@@ -109,7 +109,7 @@ namespace NeeView.SuperResolution
             {
                 throw;
             }
-            catch (SrException)
+            catch (FilterException)
             {
                 throw;
             }
@@ -129,9 +129,9 @@ namespace NeeView.SuperResolution
         /// <summary>
         /// A texture from the pool, or a new one.
         /// </summary>
-        private SrGpuTexture Rent(int width, int height, Format format, bool unorderedAccess)
+        private GpuTexture Rent(int width, int height, Format format, bool unorderedAccess)
         {
-            SrGpuTexture texture;
+            GpuTexture texture;
             if (_pool.TryGetValue((width, height, format, unorderedAccess), out var stack) && stack.Count > 0)
             {
                 texture = stack.Pop();
@@ -145,11 +145,11 @@ namespace NeeView.SuperResolution
             return texture;
         }
 
-        private void Return(SrGpuTexture texture)
+        private void Return(GpuTexture texture)
         {
             if (!_pool.TryGetValue(texture.Key, out var stack))
             {
-                stack = new Stack<SrGpuTexture>();
+                stack = new Stack<GpuTexture>();
                 _pool.Add(texture.Key, stack);
             }
             stack.Push(texture);
@@ -170,7 +170,7 @@ namespace NeeView.SuperResolution
                 }
                 else
                 {
-                    _pool[key] = new Stack<SrGpuTexture>(kept);
+                    _pool[key] = new Stack<GpuTexture>(kept);
                 }
             }
             foreach (var key in _staging.Keys.Where(e => !_stagingUsed.Contains(e)).ToList())
@@ -189,7 +189,7 @@ namespace NeeView.SuperResolution
             _staging.Clear();
         }
 
-        private SrGpuTexture Upload(SrImage image)
+        private GpuTexture Upload(FilterImage image)
         {
             var texture = Rent(image.Width, image.Height, Format.B8G8R8A8_UNorm, false);
             unsafe
@@ -207,9 +207,9 @@ namespace NeeView.SuperResolution
         /// The layers that <see cref="Run"/> would execute, in order: those whose //!WHEN holds. Needs only
         /// the sizes, so callers can skip decoding, compiling and the GPU when no layer would run.
         /// </summary>
-        public static List<SrLayer> SelectLayers(int sourceWidth, int sourceHeight, int targetWidth, int targetHeight, IEnumerable<SrLayer> layers)
+        public static List<FilterLayer> SelectLayers(int sourceWidth, int sourceHeight, int targetWidth, int targetHeight, IEnumerable<FilterLayer> layers)
         {
-            var selected = new List<SrLayer>();
+            var selected = new List<FilterLayer>();
             int width = sourceWidth, height = sourceHeight;
             foreach (var layer in layers)
             {
@@ -219,7 +219,7 @@ namespace NeeView.SuperResolution
 
                 selected.Add(layer);
                 // Same rule as RunCore: the size changes only when a non-deferred pass writes OUTPUT.
-                if (effect.Passes.Any(e => !e.Deferred && e.Outputs.Contains(SrEffect.OutputName)))
+                if (effect.Passes.Any(e => !e.Deferred && e.Outputs.Contains(FilterEffect.OutputName)))
                 {
                     width = (int)vars["OUTPUT_WIDTH"];
                     height = (int)vars["OUTPUT_HEIGHT"];
@@ -231,7 +231,7 @@ namespace NeeView.SuperResolution
         /// <summary>
         /// Expression variables of a layer (FORMAT.md §3), including the size of its OUTPUT.
         /// </summary>
-        private static Dictionary<string, double> CreateVariables(SrEffect effect, int inputWidth, int inputHeight, int targetWidth, int targetHeight, int sourceWidth, int sourceHeight)
+        private static Dictionary<string, double> CreateVariables(FilterEffect effect, int inputWidth, int inputHeight, int targetWidth, int targetHeight, int sourceWidth, int sourceHeight)
         {
             var vars = new Dictionary<string, double>
             {
@@ -242,19 +242,19 @@ namespace NeeView.SuperResolution
                 ["SOURCE_WIDTH"] = sourceWidth,
                 ["SOURCE_HEIGHT"] = sourceHeight,
             };
-            var output = effect.GetTexture(SrEffect.OutputName);
+            var output = effect.GetTexture(FilterEffect.OutputName);
             vars["OUTPUT_WIDTH"] = output.Width!.EvaluateSize(vars);
             vars["OUTPUT_HEIGHT"] = output.Height!.EvaluateSize(vars);
             return vars;
         }
 
-        private sealed class LayerState(SrLayer layer, ID3D11Buffer? parameters)
+        private sealed class LayerState(FilterLayer layer, ID3D11Buffer? parameters)
         {
-            public SrLayer Layer { get; } = layer;
+            public FilterLayer Layer { get; } = layer;
             public ID3D11Buffer? Parameters { get; private set; } = parameters;
-            public Dictionary<string, SrGpuTexture> Textures { get; } = new();
+            public Dictionary<string, GpuTexture> Textures { get; } = new();
 
-            public void Release(Action<SrGpuTexture> release)
+            public void Release(Action<GpuTexture> release)
             {
                 foreach (var texture in Textures.Values) release(texture);
                 Textures.Clear();
@@ -263,20 +263,20 @@ namespace NeeView.SuperResolution
             }
         }
 
-        private SrImage? RunCore(SrImage image, int targetWidth, int targetHeight, IReadOnlyList<SrLayer> layers, CancellationToken token)
+        private FilterImage? RunCore(FilterImage image, int targetWidth, int targetHeight, IReadOnlyList<FilterLayer> layers, CancellationToken token)
         {
             LastPassCount = 0;
-            var live = new HashSet<SrGpuTexture>();
+            var live = new HashSet<GpuTexture>();
             var states = new List<LayerState>();
 
-            SrGpuTexture Track(SrGpuTexture texture)
+            GpuTexture Track(GpuTexture texture)
             {
                 live.Add(texture);
                 return texture;
             }
 
             // Back to the pool: later passes of this run (and the next run) reuse it.
-            void Release(SrGpuTexture texture)
+            void Release(GpuTexture texture)
             {
                 if (live.Remove(texture)) Return(texture);
             }
@@ -285,7 +285,7 @@ namespace NeeView.SuperResolution
             {
                 var input = Track(Upload(image));
                 var current = input;
-                var deferredWork = new List<(LayerState State, SrPass Pass)>();
+                var deferredWork = new List<(LayerState State, FilterPass Pass)>();
                 bool anyLayer = false;
 
                 foreach (var layer in layers)
@@ -300,13 +300,13 @@ namespace NeeView.SuperResolution
                     {
                         continue;
                     }
-                    CheckSize(outputWidth, effect, SrEffect.OutputName);
-                    CheckSize(outputHeight, effect, SrEffect.OutputName);
+                    CheckSize(outputWidth, effect, FilterEffect.OutputName);
+                    CheckSize(outputHeight, effect, FilterEffect.OutputName);
 
                     var bytecodes = Prepare(effect);
                     var state = new LayerState(layer, CreateParameterBuffer(layer));
                     states.Add(state);
-                    state.Textures[SrEffect.InputName] = current;
+                    state.Textures[FilterEffect.InputName] = current;
 
                     var normal = effect.Passes.Where(e => !e.Deferred).ToList();
                     var deferred = effect.Passes.Where(e => e.Deferred).ToList();
@@ -327,20 +327,20 @@ namespace NeeView.SuperResolution
                             if (!state.Textures.ContainsKey(name))
                             {
                                 var desc = effect.GetTexture(name);
-                                var isOutput = name == SrEffect.OutputName;
+                                var isOutput = name == FilterEffect.OutputName;
                                 var width = isOutput ? outputWidth : CheckSize(desc.Width!.EvaluateSize(vars), effect, name);
                                 var height = isOutput ? outputHeight : CheckSize(desc.Height!.EvaluateSize(vars), effect, name);
-                                var format = isOutput ? Format.R16G16B16A16_Float : SrFormats.ToDxgi(desc.Format);
+                                var format = isOutput ? Format.R16G16B16A16_Float : FilterFormats.ToDxgi(desc.Format);
                                 state.Textures[name] = Track(Rent(width, height, format, true));
                             }
-                            wroteOutput |= name == SrEffect.OutputName;
+                            wroteOutput |= name == FilterEffect.OutputName;
                         }
 
                         Dispatch(effect, pass, bytecodes[pass.Number - 1], state, current.Width, current.Height, outputWidth, outputHeight, targetWidth, targetHeight, image);
 
                         foreach (var name in pass.Inputs)
                         {
-                            if (name == SrEffect.InputName || name == SrEffect.OutputName || keep.Contains(name) || lastRead[name] != i) continue;
+                            if (name == FilterEffect.InputName || name == FilterEffect.OutputName || keep.Contains(name) || lastRead[name] != i) continue;
                             Release(state.Textures[name]);
                             state.Textures.Remove(name);
                         }
@@ -348,11 +348,11 @@ namespace NeeView.SuperResolution
                     LastPassCount += normal.Count;
                     anyLayer = true;
 
-                    state.Textures.Remove(SrEffect.InputName);
+                    state.Textures.Remove(FilterEffect.InputName);
                     if (wroteOutput)
                     {
-                        var result = state.Textures[SrEffect.OutputName];
-                        state.Textures.Remove(SrEffect.OutputName);
+                        var result = state.Textures[FilterEffect.OutputName];
+                        state.Textures.Remove(FilterEffect.OutputName);
                         if (current != input) Release(current);
                         current = result;
                     }
@@ -379,11 +379,11 @@ namespace NeeView.SuperResolution
                     var effect = state.Layer.Effect;
                     var bytecodes = Prepare(effect);
                     var result = Track(Rent(current.Width, current.Height, Format.R16G16B16A16_Float, true));
-                    state.Textures[SrEffect.InputName] = current;
-                    state.Textures[SrEffect.OutputName] = result;
+                    state.Textures[FilterEffect.InputName] = current;
+                    state.Textures[FilterEffect.OutputName] = result;
                     Dispatch(effect, pass, bytecodes[pass.Number - 1], state, current.Width, current.Height, current.Width, current.Height, targetWidth, targetHeight, image);
-                    state.Textures.Remove(SrEffect.InputName);
-                    state.Textures.Remove(SrEffect.OutputName);
+                    state.Textures.Remove(FilterEffect.InputName);
+                    state.Textures.Remove(FilterEffect.OutputName);
                     if (current != input) Release(current);
                     current = result;
                     LastPassCount++;
@@ -403,8 +403,8 @@ namespace NeeView.SuperResolution
             }
         }
 
-        private void Dispatch(SrEffect effect, SrPass pass, byte[] bytecode, LayerState state,
-            int inputWidth, int inputHeight, int outputWidth, int outputHeight, int targetWidth, int targetHeight, SrImage source)
+        private void Dispatch(FilterEffect effect, FilterPass pass, byte[] bytecode, LayerState state,
+            int inputWidth, int inputHeight, int outputWidth, int outputHeight, int targetWidth, int targetHeight, FilterImage source)
         {
             var context = _device.Context;
             var first = state.Textures[pass.Outputs[0]];
@@ -437,7 +437,7 @@ namespace NeeView.SuperResolution
             {
                 if (!state.Textures.TryGetValue(pass.Inputs[i], out var texture))
                 {
-                    throw new SrException($"{System.IO.Path.GetFileName(effect.Path)}: pass {pass.Number} reads '{pass.Inputs[i]}' before any pass has written it");
+                    throw new FilterException($"{System.IO.Path.GetFileName(effect.Path)}: pass {pass.Number} reads '{pass.Inputs[i]}' before any pass has written it");
                 }
                 srvs[i] = texture.Srv;
             }
@@ -460,7 +460,7 @@ namespace NeeView.SuperResolution
             }
 
             uint groupsX, groupsY;
-            if (pass.Style == SrPassStyle.PS)
+            if (pass.Style == FilterPassStyle.PS)
             {
                 groupsX = (uint)((first.Width + 7) / 8);
                 groupsY = (uint)((first.Height + 7) / 8);
@@ -480,7 +480,7 @@ namespace NeeView.SuperResolution
             context.CSSetUnorderedAccessViews(0, new ID3D11UnorderedAccessView[uavs.Length]);
         }
 
-        private SrImage Pack(SrGpuTexture color, SrGpuTexture alphaSource)
+        private FilterImage Pack(GpuTexture color, GpuTexture alphaSource)
         {
             var bytecode = _compiler.GetBytecode(PackSource, "NeeView pack");
             var target = Rent(color.Width, color.Height, Format.R8G8B8A8_UNorm, true);
@@ -494,7 +494,7 @@ namespace NeeView.SuperResolution
             }
         }
 
-        private SrImage PackCore(SrGpuTexture color, SrGpuTexture alphaSource, byte[] bytecode, SrGpuTexture target)
+        private FilterImage PackCore(GpuTexture color, GpuTexture alphaSource, byte[] bytecode, GpuTexture target)
         {
             var context = _device.Context;
 
@@ -510,7 +510,7 @@ namespace NeeView.SuperResolution
             context.CSSetConstantBuffer(0, _packConstants);
             context.CSSetShaderResources(0, new[] { color.Srv, alphaSource.Srv });
             context.CSSetUnorderedAccessView(0, target.Uav!);
-            context.CSSetSampler(0, _device.GetSampler(SrFilter.Linear, SrAddress.Clamp));
+            context.CSSetSampler(0, _device.GetSampler(SamplerFilter.Linear, SamplerAddress.Clamp));
             context.Dispatch((uint)((color.Width + 7) / 8), (uint)((color.Height + 7) / 8), 1);
             context.CSSetShaderResources(0, new ID3D11ShaderResourceView[2]);
             context.CSSetUnorderedAccessViews(0, new ID3D11UnorderedAccessView[1]);
@@ -540,10 +540,10 @@ namespace NeeView.SuperResolution
             {
                 context.Unmap(staging, 0);
             }
-            return new SrImage(color.Width, color.Height, pixels);
+            return new FilterImage(color.Width, color.Height, pixels);
         }
 
-        private ID3D11Buffer? CreateParameterBuffer(SrLayer layer)
+        private ID3D11Buffer? CreateParameterBuffer(FilterLayer layer)
         {
             var parameters = layer.Effect.Parameters;
             if (parameters.Count == 0) return null;
@@ -555,7 +555,7 @@ namespace NeeView.SuperResolution
                 var p = parameters[i];
                 var value = layer.Parameters is not null && layer.Parameters.TryGetValue(p.Name, out var v) ? v : p.Default;
                 value = Math.Clamp(value, p.Min, p.Max);
-                if (p.Type == SrParameterType.Int)
+                if (p.Type == FilterParameterType.Int)
                 {
                     BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(i * 4), (int)Math.Round(value));
                 }
@@ -567,11 +567,11 @@ namespace NeeView.SuperResolution
             return _device.Device.CreateBuffer((ReadOnlySpan<byte>)bytes, BindFlags.ConstantBuffer);
         }
 
-        private static int CheckSize(int size, SrEffect effect, string texture)
+        private static int CheckSize(int size, FilterEffect effect, string texture)
         {
             if (size > MaxTextureSize)
             {
-                throw new SrException($"{System.IO.Path.GetFileName(effect.Path)}: texture '{texture}' would be {size} pixels wide or high (limit {MaxTextureSize})");
+                throw new FilterException($"{System.IO.Path.GetFileName(effect.Path)}: texture '{texture}' would be {size} pixels wide or high (limit {MaxTextureSize})");
             }
             return size;
         }
@@ -587,7 +587,7 @@ namespace NeeView.SuperResolution
         }
 
 
-        /// <summary>Layout of cbuffer __NV_Constants (SrPassSource prelude).</summary>
+        /// <summary>Layout of cbuffer __NV_Constants (FilterPassSource prelude).</summary>
         [StructLayout(LayoutKind.Sequential)]
         private struct Constants
         {

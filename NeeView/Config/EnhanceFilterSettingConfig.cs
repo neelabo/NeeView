@@ -7,14 +7,14 @@ using System.Text.Json.Serialization;
 namespace NeeView
 {
     /// <summary>
-    /// Application-wide settings of the super-resolution filters (shader folder, limits)
+    /// Application-wide settings of the enhance filters (user filter folder, limits)
     /// </summary>
     [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
-    public partial class ShaderConfig : ObservableObject
+    public partial class EnhanceFilterSettingConfig : ObservableObject
     {
         public const int DefaultMaxInputPixels = 4_000_000;
 
-        [DefaultEquality] private string? _shaderFolder;
+        [DefaultEquality] private string? _filterFolder;
         [DefaultEquality] private int _maxInputPixels = DefaultMaxInputPixels;
 
 
@@ -23,18 +23,18 @@ namespace NeeView
         /// </summary>
         [JsonIgnore]
         [PropertyPath(FileDialogType = Windows.Controls.FileDialogType.Directory)]
-        public string ShaderFolder
+        public string FilterFolder
         {
-            get { return _shaderFolder ?? SaveDataProfile.DefaultShadersFolder; }
-            set { SetProperty(ref _shaderFolder, (string.IsNullOrEmpty(value) || value.Trim() == SaveDataProfile.DefaultShadersFolder) ? null : value.Trim()); }
+            get { return _filterFolder ?? SaveDataProfile.DefaultEnhanceFiltersFolder; }
+            set { SetProperty(ref _filterFolder, (string.IsNullOrEmpty(value) || value.Trim() == SaveDataProfile.DefaultEnhanceFiltersFolder) ? null : value.Trim()); }
         }
 
-        [JsonPropertyName(nameof(ShaderFolder))]
+        [JsonPropertyName(nameof(FilterFolder))]
         [PropertyMapIgnore]
-        public string? ShaderFolderRaw
+        public string? FilterFolderRaw
         {
-            get { return _shaderFolder; }
-            set { _shaderFolder = value; }
+            get { return _filterFolder; }
+            set { _filterFolder = value; }
         }
 
         /// <summary>

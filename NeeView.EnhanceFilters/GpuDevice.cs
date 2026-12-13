@@ -5,7 +5,7 @@ using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
     /// A headless D3D11 device (feature level 11_0) with sampler and compute shader caches.
@@ -13,13 +13,13 @@ namespace NeeView.SuperResolution
     /// <remarks>
     /// Not thread-safe: the immediate context must be used by one thread at a time.
     /// </remarks>
-    public sealed class SrDevice : IDisposable
+    public sealed class GpuDevice : IDisposable
     {
-        private readonly Dictionary<(SrFilter, SrAddress), ID3D11SamplerState> _samplers = new();
+        private readonly Dictionary<(SamplerFilter, SamplerAddress), ID3D11SamplerState> _samplers = new();
         private readonly Dictionary<byte[], ID3D11ComputeShader> _shaders = new(ReferenceEqualityComparer.Instance);
         private bool _disposed;
 
-        private SrDevice(ID3D11Device device, ID3D11DeviceContext context, bool isWarp, string adapterName)
+        private GpuDevice(ID3D11Device device, ID3D11DeviceContext context, bool isWarp, string adapterName)
         {
             Device = device;
             Context = context;
@@ -40,7 +40,7 @@ namespace NeeView.SuperResolution
         /// Creates a hardware device, falling back to WARP when no hardware device is available.
         /// </summary>
         /// <param name="forceWarp">Use WARP even when a GPU is available.</param>
-        public static SrDevice Create(bool forceWarp = false)
+        public static GpuDevice Create(bool forceWarp = false)
         {
             var levels = new[] { FeatureLevel.Level_11_0 };
             if (!forceWarp)
@@ -48,16 +48,16 @@ namespace NeeView.SuperResolution
                 var hr = D3D11.D3D11CreateDevice(IntPtr.Zero, DriverType.Hardware, DeviceCreationFlags.None, levels, out var device, out var context);
                 if (hr.Success && device is not null && context is not null)
                 {
-                    return new SrDevice(device, context, false, GetAdapterName(device));
+                    return new GpuDevice(device, context, false, GetAdapterName(device));
                 }
             }
 
             var warp = D3D11.D3D11CreateDevice(IntPtr.Zero, DriverType.Warp, DeviceCreationFlags.None, levels, out var warpDevice, out var warpContext);
             if (warp.Failure || warpDevice is null || warpContext is null)
             {
-                throw new SrException($"Cannot create a Direct3D 11 device ({warp}).");
+                throw new FilterException($"Cannot create a Direct3D 11 device ({warp}).");
             }
-            return new SrDevice(warpDevice, warpContext, true, "WARP");
+            return new GpuDevice(warpDevice, warpContext, true, "WARP");
         }
 
         private static string GetAdapterName(ID3D11Device device)
@@ -75,15 +75,15 @@ namespace NeeView.SuperResolution
         }
 
 
-        internal ID3D11SamplerState GetSampler(SrFilter filter, SrAddress address)
+        internal ID3D11SamplerState GetSampler(SamplerFilter filter, SamplerAddress address)
         {
             if (!_samplers.TryGetValue((filter, address), out var sampler))
             {
                 var desc = (filter, address) switch
                 {
-                    (SrFilter.Point, SrAddress.Clamp) => SamplerDescription.PointClamp,
-                    (SrFilter.Point, SrAddress.Wrap) => SamplerDescription.PointWrap,
-                    (SrFilter.Linear, SrAddress.Wrap) => SamplerDescription.LinearWrap,
+                    (SamplerFilter.Point, SamplerAddress.Clamp) => SamplerDescription.PointClamp,
+                    (SamplerFilter.Point, SamplerAddress.Wrap) => SamplerDescription.PointWrap,
+                    (SamplerFilter.Linear, SamplerAddress.Wrap) => SamplerDescription.LinearWrap,
                     _ => SamplerDescription.LinearClamp,
                 };
                 sampler = Device.CreateSamplerState(desc);
@@ -106,26 +106,26 @@ namespace NeeView.SuperResolution
             return shader;
         }
 
-        internal SrGpuTexture CreateTexture(int width, int height, Format format, bool unorderedAccess)
+        internal GpuTexture CreateTexture(int width, int height, Format format, bool unorderedAccess)
         {
             var bind = BindFlags.ShaderResource | (unorderedAccess ? BindFlags.UnorderedAccess : BindFlags.None);
             var desc = new Texture2DDescription(format, (uint)width, (uint)height, 1, 1, bind);
             var texture = Device.CreateTexture2D(desc);
-            return new SrGpuTexture(this, texture, width, height, format, unorderedAccess);
+            return new GpuTexture(this, texture, width, height, format, unorderedAccess);
         }
 
         /// <summary>
-        /// Converts a failure into <see cref="SrDeviceLostException"/> when the device was removed.
+        /// Converts a failure into <see cref="GpuDeviceLostException"/> when the device was removed.
         /// </summary>
         internal Exception TranslateException(Exception ex)
         {
-            if (ex is SrException) return ex;
+            if (ex is FilterException) return ex;
             var reason = Device.DeviceRemovedReason;
             if (reason.Failure)
             {
-                return new SrDeviceLostException($"The Direct3D device was removed ({reason}).", ex);
+                return new GpuDeviceLostException($"The Direct3D device was removed ({reason}).", ex);
             }
-            return new SrException(ex.Message, ex);
+            return new FilterException(ex.Message, ex);
         }
 
 
@@ -146,9 +146,9 @@ namespace NeeView.SuperResolution
     /// <summary>
     /// A texture with its shader resource view and (optionally) unordered access view.
     /// </summary>
-    internal sealed class SrGpuTexture : IDisposable
+    internal sealed class GpuTexture : IDisposable
     {
-        public SrGpuTexture(SrDevice device, ID3D11Texture2D texture, int width, int height, Format format, bool unorderedAccess)
+        public GpuTexture(GpuDevice device, ID3D11Texture2D texture, int width, int height, Format format, bool unorderedAccess)
         {
             Texture = texture;
             Width = width;

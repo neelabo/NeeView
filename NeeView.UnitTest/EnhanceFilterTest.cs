@@ -1,4 +1,4 @@
-﻿using NeeView.SuperResolution;
+﻿using NeeView.EnhanceFilters;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -8,16 +8,16 @@ using ProcessImageSettings = PhotoSauce.MagicScaler.ProcessImageSettings;
 namespace NeeView.UnitTest
 {
     /// <summary>
-    /// Super-resolution integration: NeeView's adapter (decode, conversion, target size, worker) and
+    /// Enhance filter integration: NeeView's adapter (decode, conversion, target size, worker) and
     /// the BitmapFactory branch. Needs a Direct3D 11 device (falls back to WARP without a GPU).
     /// </summary>
-    [Collection(nameof(SuperResolutionTest))]
-    public class SuperResolutionTest : IDisposable
+    [Collection(nameof(EnhanceFilterTest))]
+    public class EnhanceFilterTest : IDisposable
     {
         private const string UpscaleM = "Anime4K/Anime4K_Upscale_CNN_x2_M";
         private const string RestoreM = "Anime4K/Anime4K_Restore_CNN_M";
 
-        private static readonly string BundledFolder = Path.Combine(AppContext.BaseDirectory, "Libraries", "Shaders");
+        private static readonly string BundledFolder = Path.Combine(AppContext.BaseDirectory, "Libraries", "EnhanceFilters");
 
         // A valid header, but the pass calls a function that does not exist.
         private const string BrokenFilter = """
@@ -47,18 +47,18 @@ namespace NeeView.UnitTest
             }
             """;
 
-        private readonly SuperResolutionService _service;
+        private readonly EnhanceFilterService _service;
 
 
-        public SuperResolutionTest()
+        public EnhanceFilterTest()
         {
-            _service = new SuperResolutionService(() => [BundledFolder], null, () => 4_000_000);
-            SuperResolutionService.OverrideCurrent(_service);
+            _service = new EnhanceFilterService(() => [BundledFolder], null, () => 4_000_000);
+            EnhanceFilterService.OverrideCurrent(_service);
         }
 
         public void Dispose()
         {
-            SuperResolutionService.OverrideCurrent(null);
+            EnhanceFilterService.OverrideCurrent(null);
             _service.Dispose();
             GC.SuppressFinalize(this);
         }
@@ -86,9 +86,9 @@ namespace NeeView.UnitTest
 
             // Same chain through the library directly: the adapter must not change any pixel.
             var effect = _service.Library.Find(UpscaleM)!.Effect!;
-            using var device = SrDevice.Create();
-            using var runner = new SrRunner(device, _service.Compiler);
-            var expected = runner.Run(Decode(png), 192, 128, [new SrLayer(effect)])!;
+            using var device = GpuDevice.Create();
+            using var runner = new FilterRunner(device, _service.Compiler);
+            var expected = runner.Run(Decode(png), 192, 128, [new FilterLayer(effect)])!;
             Assert.Equal(expected.Pixels, Pixels(bitmap));
         }
 
@@ -98,24 +98,24 @@ namespace NeeView.UnitTest
             // A texture per pass used to be created and released on every run; the released ones were
             // only destroyed later, so memory grew by a whole run per page.
             var effect = _service.Library.Find(UpscaleM)!.Effect!;
-            using var device = SrDevice.Create();
-            using var runner = new SrRunner(device, _service.Compiler);
+            using var device = GpuDevice.Create();
+            using var runner = new FilterRunner(device, _service.Compiler);
             var image = Decode(CreateTestPng(96, 64));
 
-            var first = runner.Run(image, 192, 128, [new SrLayer(effect)])!;
+            var first = runner.Run(image, 192, 128, [new FilterLayer(effect)])!;
             Assert.True(runner.LastCreatedTextureCount > 0);
             var pooled = runner.PooledTextureCount;
             Assert.Equal(runner.LastCreatedTextureCount, pooled);
 
             // Same size again: nothing new, and the same result.
-            var second = runner.Run(image, 192, 128, [new SrLayer(effect)])!;
+            var second = runner.Run(image, 192, 128, [new FilterLayer(effect)])!;
             Assert.Equal(0, runner.LastCreatedTextureCount);
             Assert.Equal(pooled, runner.PooledTextureCount);
             Assert.Equal(first.Pixels, second.Pixels);
 
             // Another size: the textures of the first size are let go.
-            runner.Run(Decode(CreateTestPng(80, 60)), 160, 120, [new SrLayer(effect)]);
-            runner.Run(image, 192, 128, [new SrLayer(effect)]);
+            runner.Run(Decode(CreateTestPng(80, 60)), 160, 120, [new FilterLayer(effect)]);
+            runner.Run(image, 192, 128, [new FilterLayer(effect)]);
             Assert.True(runner.LastCreatedTextureCount > 0);
         }
 
@@ -177,10 +177,10 @@ namespace NeeView.UnitTest
                 "Anime4K/Anime4K_AutoDownscalePre_x2",
                 "Anime4K/Anime4K_AutoDownscalePre_x4",
                 "Anime4K/Anime4K_Upscale_CNN_x2_M",
-            }.Select(id => new SrLayer(_service.Library.Find(id)!.Effect!)).ToList();
+            }.Select(id => new FilterLayer(_service.Library.Find(id)!.Effect!)).ToList();
 
             string[] Select(int targetWidth, int targetHeight) =>
-                SrRunner.SelectLayers(100, 100, targetWidth, targetHeight, layers).Select(e => Path.GetFileNameWithoutExtension(e.Effect.Path)).ToArray();
+                FilterRunner.SelectLayers(100, 100, targetWidth, targetHeight, layers).Select(e => Path.GetFileNameWithoutExtension(e.Effect.Path)).ToArray();
 
             const string clamp = "Anime4K_Clamp_Highlights", restore = "Anime4K_Restore_CNN_Soft_VL", vl = "Anime4K_Upscale_CNN_x2_VL";
             const string pre2 = "Anime4K_AutoDownscalePre_x2", pre4 = "Anime4K_AutoDownscalePre_x4", m = "Anime4K_Upscale_CNN_x2_M";
@@ -199,9 +199,9 @@ namespace NeeView.UnitTest
             Assert.False(_service.WillRun(CreateConfig(UpscaleM), new Size(100, 100), source));
             Assert.True(_service.WillRun(CreateConfig(UpscaleM), new Size(200, 200), source));
             Assert.True(_service.WillRun(CreateConfig(UpscaleM, RestoreM), new Size(50, 50), source));
-            Assert.False(_service.WillRun(new SuperResolutionConfig { IsEnabled = false, Layers = { new SuperResolutionLayer { EffectId = RestoreM } } }, new Size(50, 50), source));
+            Assert.False(_service.WillRun(new ImageEnhanceFilterConfig { IsEnabled = false, Layers = { new EnhanceFilterLayer { EffectId = RestoreM } } }, new Size(50, 50), source));
 
-            using var limited = new SuperResolutionService(() => [BundledFolder], null, () => 9_999);
+            using var limited = new EnhanceFilterService(() => [BundledFolder], null, () => 9_999);
             Assert.False(limited.WillRun(CreateConfig(RestoreM), new Size(200, 200), source));
         }
 
@@ -228,11 +228,11 @@ namespace NeeView.UnitTest
         [Fact]
         public void CompileErrorIsRememberedUntilRefresh()
         {
-            var folder = Directory.CreateTempSubdirectory("NeeView.SuperResolutionTest.");
+            var folder = Directory.CreateTempSubdirectory("NeeView.EnhanceFilterTest.");
             try
             {
                 File.WriteAllText(Path.Combine(folder.FullName, "Broken.hlsl"), BrokenFilter);
-                using var service = new SuperResolutionService(() => [BundledFolder, folder.FullName], null, () => 4_000_000);
+                using var service = new EnhanceFilterService(() => [BundledFolder, folder.FullName], null, () => 4_000_000);
                 var changes = 0;
                 service.CompileErrorsChanged += (s, e) => changes++;
                 var entry = service.Library.Find("Broken")!;
@@ -270,7 +270,7 @@ namespace NeeView.UnitTest
             {
                 Mode = BitmapCreateMode.HighQuality,
                 ProcessImageSettings = new ProcessImageSettings(),
-                SuperResolution = CreateConfig(UpscaleM),
+                ImageEnhanceFilter = CreateConfig(UpscaleM),
             };
 
             var bitmap = new BitmapFactory().CreateBitmapSource(new MemoryStream(png), null, new Size(120, 90), setting, CancellationToken.None);
@@ -283,7 +283,7 @@ namespace NeeView.UnitTest
         public void BitmapFactoryWithoutResizeFilter()
         {
             var png = CreateTestPng(80, 60);
-            var setting = new BitmapCreateSetting { SuperResolution = CreateConfig(UpscaleM) };
+            var setting = new BitmapCreateSetting { ImageEnhanceFilter = CreateConfig(UpscaleM) };
             var factory = new BitmapFactory();
 
             // Applied: the filtered image is returned as is (the view scales it).
@@ -303,12 +303,12 @@ namespace NeeView.UnitTest
             var factory = new BitmapFactory();
             var plain = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting(), CancellationToken.None);
 
-            var restored = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { SuperResolution = CreateConfig(RestoreM) }, CancellationToken.None);
+            var restored = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { ImageEnhanceFilter = CreateConfig(RestoreM) }, CancellationToken.None);
             Assert.Equal(80, restored.PixelWidth);
             Assert.NotEqual(Pixels(plain), Pixels(restored));
 
             // Upscale filters only: nothing runs, decoded as usual.
-            var upscaleOnly = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { SuperResolution = CreateConfig(UpscaleM) }, CancellationToken.None);
+            var upscaleOnly = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { ImageEnhanceFilter = CreateConfig(UpscaleM) }, CancellationToken.None);
             Assert.Equal(Pixels(plain), Pixels(upscaleOnly));
         }
 
@@ -320,7 +320,7 @@ namespace NeeView.UnitTest
             source.Layers[0].SetParameter("strength", 0.25);
             source.Layers[1].IsEnabled = false;
 
-            var copy = new SuperResolutionConfig();
+            var copy = new ImageEnhanceFilterConfig();
             ObjectMerge.Merge(copy, source);
 
             Assert.True(copy.IsEnabled);
@@ -343,7 +343,7 @@ namespace NeeView.UnitTest
             var config = CreateConfig(UpscaleM);
             config.Layers[0].SetParameter("strength", 0.5);
             var changes = 0;
-            config.PropertyChanged += (s, e) => { if (e.PropertyName == nameof(SuperResolutionConfig.Layers)) changes++; };
+            config.PropertyChanged += (s, e) => { if (e.PropertyName == nameof(ImageEnhanceFilterConfig.Layers)) changes++; };
 
             config.Layers[0].Parameters[0].Value = 0.6;
 
@@ -353,18 +353,18 @@ namespace NeeView.UnitTest
         [Fact]
         public void TargetSizeKeepsAspectRatio()
         {
-            Assert.Equal((300, 200), SuperResolutionService.GetTargetSize(new Size(300, 0), 150, 100));
-            Assert.Equal((300, 200), SuperResolutionService.GetTargetSize(new Size(0, 200), 150, 100));
-            Assert.Equal((320, 240), SuperResolutionService.GetTargetSize(new Size(320, 240), 150, 100));
+            Assert.Equal((300, 200), EnhanceFilterService.GetTargetSize(new Size(300, 0), 150, 100));
+            Assert.Equal((300, 200), EnhanceFilterService.GetTargetSize(new Size(0, 200), 150, 100));
+            Assert.Equal((320, 240), EnhanceFilterService.GetTargetSize(new Size(320, 240), 150, 100));
         }
 
 
-        private static SuperResolutionConfig CreateConfig(params string[] ids)
+        private static ImageEnhanceFilterConfig CreateConfig(params string[] ids)
         {
-            var config = new SuperResolutionConfig { IsEnabled = true };
+            var config = new ImageEnhanceFilterConfig { IsEnabled = true };
             foreach (var id in ids)
             {
-                config.Layers.Add(new SuperResolutionLayer { EffectId = id });
+                config.Layers.Add(new EnhanceFilterLayer { EffectId = id });
             }
             return config;
         }
@@ -392,11 +392,11 @@ namespace NeeView.UnitTest
             return stream.ToArray();
         }
 
-        private static SrImage Decode(byte[] png)
+        private static FilterImage Decode(byte[] png)
         {
             var frame = BitmapDecoder.Create(new MemoryStream(png), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
             var bgra = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
-            return new SrImage(bgra.PixelWidth, bgra.PixelHeight, Pixels(bgra));
+            return new FilterImage(bgra.PixelWidth, bgra.PixelHeight, Pixels(bgra));
         }
 
         private static byte[] Pixels(BitmapSource bitmap)

@@ -1,12 +1,12 @@
 ﻿using System.Collections.Generic;
 using Vortice.DXGI;
 
-namespace NeeView.SuperResolution
+namespace NeeView.EnhanceFilters
 {
     /// <summary>
     /// Texture formats allowed in //!FORMAT (all support typed UAV stores on feature level 11_0).
     /// </summary>
-    public static class SrFormats
+    public static class FilterFormats
     {
         public const string Default = "R16G16B16A16_FLOAT";
 
