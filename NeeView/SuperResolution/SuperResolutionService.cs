@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows;
@@ -173,18 +174,26 @@ namespace NeeView
         }
 
         /// <summary>
-        /// True when the picture is shown larger than its source in both directions.
+        /// True when at least one enabled layer would run for a picture of this size.
         /// </summary>
-        public static bool IsUpscale(Size target, Size source)
+        /// <remarks>
+        /// Whether a filter runs is decided by the filter itself (its //!WHEN), as in mpv: there is no
+        /// rule of NeeView's own such as "only when upscaling".
+        /// </remarks>
+        /// <param name="size">The requested picture size (a zero width or height keeps the aspect ratio; empty = the source size)</param>
+        /// <param name="sourceSize">The image size, with the EXIF orientation applied</param>
+        public bool WillRun(SuperResolutionConfig config, Size size, Size sourceSize)
         {
-            return target.Width > source.Width + 0.5 && target.Height > source.Height + 0.5;
+            if (_disposed || !config.IsActive) return false;
+            return SelectLayers(ResolveLayers(config), size, (int)Math.Round(sourceSize.Width), (int)Math.Round(sourceSize.Height)).Count > 0;
         }
 
         /// <summary>
-        /// Decodes the image at its own size and runs the enabled filter layers.
+        /// Decodes the image at its own size and runs the enabled filter layers whose conditions hold.
         /// </summary>
+        /// <param name="size">The requested picture size (a zero width or height keeps the aspect ratio; empty = the source size)</param>
         /// <returns>The filtered bitmap (its size may differ from the target), or null when the
-        /// filters do not apply (not an upscale, image too large, no usable layer, no layer ran).</returns>
+        /// filters do not apply (no layer runs at this size, image too large, no usable layer).</returns>
         public BitmapSource? TryCreate(Stream stream, BitmapInfo? info, Size size, SuperResolutionConfig config, CancellationToken token)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -193,25 +202,45 @@ namespace NeeView
             var layers = ResolveLayers(config);
             if (layers.Count == 0) return null;
 
+            // Nothing to do at this size: skip decoding (the size of the image is known before decoding).
+            if (info is not null && info.PixelWidth > 0 && info.PixelHeight > 0)
+            {
+                var (width, height) = info.IsTranspose ? (info.PixelHeight, info.PixelWidth) : (info.PixelWidth, info.PixelHeight);
+                if (SelectLayers(layers, size, width, height).Count == 0) return null;
+            }
+
             // Decoded at its own size; the default decoder applies the EXIF orientation.
             var source = DefaultBitmapFactory.Create(stream, info, Size.Empty, token);
             var (targetWidth, targetHeight) = GetTargetSize(size, source.PixelWidth, source.PixelHeight);
-            if (!IsUpscale(new Size(targetWidth, targetHeight), new Size(source.PixelWidth, source.PixelHeight))) return null;
-            if ((long)source.PixelWidth * source.PixelHeight > _maxInputPixels()) return null;
 
             // Compile here (may take seconds the first time) so that the GPU queue is not held up.
-            for (int i = layers.Count - 1; i >= 0; i--)
+            // Only the layers that will run are compiled; a layer that fails is dropped and the
+            // conditions are evaluated again, since the sizes after it change.
+            List<SrLayer> selected;
+            while (true)
             {
                 token.ThrowIfCancellationRequested();
-                if (!TryCompile(layers[i].Effect))
-                {
-                    layers.RemoveAt(i);
-                }
-            }
-            if (layers.Count == 0) return null;
+                selected = SelectLayers(layers, size, source.PixelWidth, source.PixelHeight);
+                if (selected.Count == 0) return null;
 
-            var output = _worker.Value.Run(ToImage(source), targetWidth, targetHeight, layers, !SuperResolutionPriority.IsPrefetch, token);
+                var failed = selected.FirstOrDefault(e => !TryCompile(e.Effect));
+                if (failed is null) break;
+                layers.Remove(failed);
+            }
+
+            var output = _worker.Value.Run(ToImage(source), targetWidth, targetHeight, selected, !SuperResolutionPriority.IsPrefetch, token);
             return output is null ? null : ToBitmapSource(output);
+        }
+
+        /// <summary>
+        /// The layers that run for this picture size, or none when the image is too large.
+        /// </summary>
+        private List<SrLayer> SelectLayers(List<SrLayer> layers, Size size, int sourceWidth, int sourceHeight)
+        {
+            if (layers.Count == 0 || sourceWidth <= 0 || sourceHeight <= 0) return [];
+            if ((long)sourceWidth * sourceHeight > _maxInputPixels()) return [];
+            var (targetWidth, targetHeight) = GetTargetSize(size, sourceWidth, sourceHeight);
+            return SrRunner.SelectLayers(sourceWidth, sourceHeight, targetWidth, targetHeight, layers);
         }
 
         /// <summary>
@@ -242,12 +271,9 @@ namespace NeeView
             foreach (var layer in config.Layers)
             {
                 if (!layer.IsEnabled || string.IsNullOrEmpty(layer.EffectId)) continue;
+                // A missing or broken filter is skipped (the effect panel shows why).
                 var entry = _library.Find(layer.EffectId);
-                if (entry?.Effect is null)
-                {
-                    Debug.WriteLine($"SuperResolution: skip '{layer.EffectId}': {entry?.Error ?? "not found"}");
-                    continue;
-                }
+                if (entry?.Effect is null || _compileErrors.TryGetValue(entry.Effect, out _)) continue;
                 layers.Add(new SrLayer(entry.Effect, layer.GetParameterDictionary()));
             }
             return layers;

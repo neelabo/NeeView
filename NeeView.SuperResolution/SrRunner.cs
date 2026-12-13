@@ -108,6 +108,51 @@ namespace NeeView.SuperResolution
         }
 
 
+        /// <summary>
+        /// The layers that <see cref="Run"/> would execute, in order: those whose //!WHEN holds. Needs only
+        /// the sizes, so callers can skip decoding, compiling and the GPU when no layer would run.
+        /// </summary>
+        public static List<SrLayer> SelectLayers(int sourceWidth, int sourceHeight, int targetWidth, int targetHeight, IEnumerable<SrLayer> layers)
+        {
+            var selected = new List<SrLayer>();
+            int width = sourceWidth, height = sourceHeight;
+            foreach (var layer in layers)
+            {
+                var effect = layer.Effect;
+                var vars = CreateVariables(effect, width, height, targetWidth, targetHeight, sourceWidth, sourceHeight);
+                if (effect.When is not null && !effect.When.EvaluateBool(vars)) continue;
+
+                selected.Add(layer);
+                // Same rule as RunCore: the size changes only when a non-deferred pass writes OUTPUT.
+                if (effect.Passes.Any(e => !e.Deferred && e.Outputs.Contains(SrEffect.OutputName)))
+                {
+                    width = (int)vars["OUTPUT_WIDTH"];
+                    height = (int)vars["OUTPUT_HEIGHT"];
+                }
+            }
+            return selected;
+        }
+
+        /// <summary>
+        /// Expression variables of a layer (FORMAT.md §3), including the size of its OUTPUT.
+        /// </summary>
+        private static Dictionary<string, double> CreateVariables(SrEffect effect, int inputWidth, int inputHeight, int targetWidth, int targetHeight, int sourceWidth, int sourceHeight)
+        {
+            var vars = new Dictionary<string, double>
+            {
+                ["INPUT_WIDTH"] = inputWidth,
+                ["INPUT_HEIGHT"] = inputHeight,
+                ["TARGET_WIDTH"] = targetWidth,
+                ["TARGET_HEIGHT"] = targetHeight,
+                ["SOURCE_WIDTH"] = sourceWidth,
+                ["SOURCE_HEIGHT"] = sourceHeight,
+            };
+            var output = effect.GetTexture(SrEffect.OutputName);
+            vars["OUTPUT_WIDTH"] = output.Width!.EvaluateSize(vars);
+            vars["OUTPUT_HEIGHT"] = output.Height!.EvaluateSize(vars);
+            return vars;
+        }
+
         private sealed class LayerState(SrLayer layer, ID3D11Buffer? parameters)
         {
             public SrLayer Layer { get; } = layer;
@@ -151,27 +196,16 @@ namespace NeeView.SuperResolution
                 {
                     token.ThrowIfCancellationRequested();
                     var effect = layer.Effect;
-                    var vars = new Dictionary<string, double>
-                    {
-                        ["INPUT_WIDTH"] = current.Width,
-                        ["INPUT_HEIGHT"] = current.Height,
-                        ["TARGET_WIDTH"] = targetWidth,
-                        ["TARGET_HEIGHT"] = targetHeight,
-                        ["SOURCE_WIDTH"] = image.Width,
-                        ["SOURCE_HEIGHT"] = image.Height,
-                    };
-                    var output = effect.GetTexture(SrEffect.OutputName);
-                    var outputWidth = output.Width!.EvaluateSize(vars);
-                    var outputHeight = output.Height!.EvaluateSize(vars);
-                    vars["OUTPUT_WIDTH"] = outputWidth;
-                    vars["OUTPUT_HEIGHT"] = outputHeight;
+                    var vars = CreateVariables(effect, current.Width, current.Height, targetWidth, targetHeight, image.Width, image.Height);
+                    var outputWidth = (int)vars["OUTPUT_WIDTH"];
+                    var outputHeight = (int)vars["OUTPUT_HEIGHT"];
 
                     if (effect.When is not null && !effect.When.EvaluateBool(vars))
                     {
                         continue;
                     }
-                    CheckSize(outputWidth, effect, output.Name);
-                    CheckSize(outputHeight, effect, output.Name);
+                    CheckSize(outputWidth, effect, SrEffect.OutputName);
+                    CheckSize(outputHeight, effect, SrEffect.OutputName);
 
                     var bytecodes = Prepare(effect);
                     var state = new LayerState(layer, CreateParameterBuffer(layer));

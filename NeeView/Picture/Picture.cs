@@ -182,10 +182,12 @@ namespace NeeView
                     setting.ProcessImageSettings = Config.Current.ImageResizeFilter.CreateProcessImageSetting();
                     setting.ProcessImageSettings.OrientationMode = this.PictureInfo?.Metadata?.IsOrientationEnabled == true ? OrientationMode.Normalize : OrientationMode.Ignore;
                 }
-                if (Config.Current.SuperResolution.IsActive)
-                {
-                    setting.SuperResolution = Config.Current.SuperResolution;
-                }
+            }
+
+            // At any size, also the image's own size (an empty size): each filter decides by its own conditions.
+            if (Config.Current.SuperResolution.IsActive)
+            {
+                setting.SuperResolution = Config.Current.SuperResolution;
             }
 
             return await MemoryControl.Current.RetryFuncWithMemoryCleanupAsync(_pictureSource.CreateImageSourceAsync(data, size, setting, token));

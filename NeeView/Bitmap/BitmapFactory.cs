@@ -29,8 +29,8 @@ namespace NeeView
         /// <returns></returns>
         public BitmapSource CreateBitmapSource(Stream stream, BitmapInfo? info, Size size, BitmapCreateSetting setting, CancellationToken token)
         {
-            // by super-resolution filters
-            if (!size.IsEmpty && setting.SuperResolution is not null)
+            // by super-resolution filters (an empty size: shown at the image's own size)
+            if (setting.SuperResolution is not null)
             {
                 var bitmap = CreateBitmapSourceWithSuperResolution(stream, info, size, setting, token);
                 if (bitmap is not null)

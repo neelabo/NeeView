@@ -23,9 +23,9 @@ namespace NeeView
             var sourceSize = SourceSize; // ((BitmapPageContent)Element.Page.Content).PictureInfo.Size;
 
             // not ResizeFilter.IsEnabled => Size.Empty
-            // (unless the super-resolution filters upscale the image: they need the display size)
+            // (unless a super-resolution filter runs at this size: the filters need the display size)
             if (!Config.Current.ImageResizeFilter.IsEnabled
-                && !(Config.Current.SuperResolution.IsActive && SuperResolutionService.IsUpscale(size, sourceSize)))
+                && !(Config.Current.SuperResolution.IsActive && SuperResolutionService.Current.WillRun(Config.Current.SuperResolution, size, sourceSize)))
             {
                 size = sourceSize;
             }

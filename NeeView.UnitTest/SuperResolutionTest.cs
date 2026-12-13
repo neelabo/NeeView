@@ -15,6 +15,7 @@ namespace NeeView.UnitTest
     public class SuperResolutionTest : IDisposable
     {
         private const string UpscaleM = "Anime4K/Anime4K_Upscale_CNN_x2_M";
+        private const string RestoreM = "Anime4K/Anime4K_Restore_CNN_M";
 
         private static readonly string BundledFolder = Path.Combine(AppContext.BaseDirectory, "Libraries", "Shaders");
 
@@ -112,12 +113,69 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void NotAppliedWhenNotUpscaling()
+        public void UpscaleFilterSkippedWhenNotUpscaling()
         {
+            // Anime4K's upscale filters have //!WHEN target > 1.2x input.
             var png = CreateTestPng(96, 64);
             var config = CreateConfig(UpscaleM);
+            Assert.Null(_service.TryCreate(new MemoryStream(png), null, Size.Empty, config, CancellationToken.None));
             Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(96, 64), config, CancellationToken.None));
             Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(48, 32), config, CancellationToken.None));
+        }
+
+        [Fact]
+        public void FilterWithoutConditionRunsAtAnySize()
+        {
+            // No rule of NeeView's own such as "only when upscaling": a filter without //!WHEN always runs.
+            var png = CreateTestPng(96, 64);
+            var config = CreateConfig(RestoreM);
+
+            foreach (var size in new[] { Size.Empty, new Size(96, 64), new Size(48, 32), new Size(192, 128) })
+            {
+                var bitmap = _service.TryCreate(new MemoryStream(png), null, size, config, CancellationToken.None);
+                Assert.NotNull(bitmap);
+                Assert.Equal(96, bitmap.PixelWidth);
+                Assert.Equal(64, bitmap.PixelHeight);
+            }
+        }
+
+        [Fact]
+        public void SelectLayersFollowsConditions()
+        {
+            var layers = new[]
+            {
+                "Anime4K/Anime4K_Clamp_Highlights",
+                "Anime4K/Anime4K_Restore_CNN_Soft_VL",
+                "Anime4K/Anime4K_Upscale_CNN_x2_VL",
+                "Anime4K/Anime4K_AutoDownscalePre_x2",
+                "Anime4K/Anime4K_AutoDownscalePre_x4",
+                "Anime4K/Anime4K_Upscale_CNN_x2_M",
+            }.Select(id => new SrLayer(_service.Library.Find(id)!.Effect!)).ToList();
+
+            string[] Select(int targetWidth, int targetHeight) =>
+                SrRunner.SelectLayers(100, 100, targetWidth, targetHeight, layers).Select(e => Path.GetFileNameWithoutExtension(e.Effect.Path)).ToArray();
+
+            const string clamp = "Anime4K_Clamp_Highlights", restore = "Anime4K_Restore_CNN_Soft_VL", vl = "Anime4K_Upscale_CNN_x2_VL";
+            const string pre2 = "Anime4K_AutoDownscalePre_x2", pre4 = "Anime4K_AutoDownscalePre_x4", m = "Anime4K_Upscale_CNN_x2_M";
+            Assert.Equal(new[] { clamp, restore }, Select(50, 50));
+            Assert.Equal(new[] { clamp, restore }, Select(100, 100));
+            Assert.Equal(new[] { clamp, restore, vl, pre2 }, Select(150, 150));
+            Assert.Equal(new[] { clamp, restore, vl, pre4, m }, Select(300, 300));
+            Assert.Equal(new[] { clamp, restore, vl, m }, Select(400, 400));
+        }
+
+        [Fact]
+        public void WillRunFollowsConditionsAndPixelLimit()
+        {
+            var source = new Size(100, 100);
+            Assert.False(_service.WillRun(CreateConfig(UpscaleM), new Size(50, 50), source));
+            Assert.False(_service.WillRun(CreateConfig(UpscaleM), new Size(100, 100), source));
+            Assert.True(_service.WillRun(CreateConfig(UpscaleM), new Size(200, 200), source));
+            Assert.True(_service.WillRun(CreateConfig(UpscaleM, RestoreM), new Size(50, 50), source));
+            Assert.False(_service.WillRun(new SuperResolutionConfig { IsEnabled = false, Layers = { new SuperResolutionLayer { EffectId = RestoreM } } }, new Size(50, 50), source));
+
+            using var limited = new SuperResolutionService(() => [BundledFolder], null, () => 9_999);
+            Assert.False(limited.WillRun(CreateConfig(RestoreM), new Size(200, 200), source));
         }
 
         [Fact]
@@ -205,9 +263,26 @@ namespace NeeView.UnitTest
             var upscaled = factory.CreateBitmapSource(new MemoryStream(png), null, new Size(120, 90), setting, CancellationToken.None);
             Assert.Equal(160, upscaled.PixelWidth);
 
-            // Not applied (no upscale): decoded at the image's own size, as without the filters.
+            // Not applied (the upscale filter's condition is false): decoded at the image's own size, as without the filters.
             var original = factory.CreateBitmapSource(new MemoryStream(png), null, new Size(40, 30), setting, CancellationToken.None);
             Assert.Equal(80, original.PixelWidth);
+        }
+
+        [Fact]
+        public void BitmapFactoryAtOwnSize()
+        {
+            // Shown at the image's own size (an empty size): the filters still decide by their conditions.
+            var png = CreateTestPng(80, 60);
+            var factory = new BitmapFactory();
+            var plain = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting(), CancellationToken.None);
+
+            var restored = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { SuperResolution = CreateConfig(RestoreM) }, CancellationToken.None);
+            Assert.Equal(80, restored.PixelWidth);
+            Assert.NotEqual(Pixels(plain), Pixels(restored));
+
+            // Upscale filters only: nothing runs, decoded as usual.
+            var upscaleOnly = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { SuperResolution = CreateConfig(UpscaleM) }, CancellationToken.None);
+            Assert.Equal(Pixels(plain), Pixels(upscaleOnly));
         }
 
         [Fact]
