@@ -31,7 +31,7 @@ namespace NeeView.SuperResolution
         public static string Build(SrEffect effect, SrPass pass)
         {
             var sb = new StringBuilder();
-            sb.Append(Prelude(effect.Fp16));
+            sb.Append(Prelude(effect, pass));
 
             if (effect.Parameters.Count > 0)
             {
@@ -97,19 +97,34 @@ namespace NeeView.SuperResolution
         };
 
 
-        private static string Prelude(bool fp16)
+        private static string Prelude(SrEffect effect, SrPass pass)
         {
-            var scalar = fp16 ? "min16float" : "float";
+            var scalar = effect.Fp16 ? "min16float" : "float";
             var sb = new StringBuilder();
             sb.AppendLine("#line 1 \"NeeView prelude\"");
+
+            // Macros Magpie predefines (FORMAT.md §8), so that ported effects compile unchanged.
+            if (effect.Fp16)
+            {
+                sb.AppendLine("#define MP_FP16");
+            }
+            if (pass.Style == SrPassStyle.CS)
+            {
+                sb.AppendLine($"#define MP_BLOCK_WIDTH {pass.BlockWidth}");
+                sb.AppendLine($"#define MP_BLOCK_HEIGHT {pass.BlockHeight}");
+                sb.AppendLine($"#define MP_NUM_THREADS_X {pass.ThreadsX}");
+                sb.AppendLine($"#define MP_NUM_THREADS_Y {pass.ThreadsY}");
+                sb.AppendLine($"#define MP_NUM_THREADS_Z {pass.ThreadsZ}");
+            }
+
             sb.AppendLine($"#define MF {scalar}");
-            for (int n = 2; n <= 4; n++)
+            for (int n = 1; n <= 4; n++)
             {
                 sb.AppendLine($"#define MF{n} {scalar}{n}");
             }
-            for (int n = 2; n <= 4; n++)
+            for (int n = 1; n <= 4; n++)
             {
-                for (int m = 2; m <= 4; m++)
+                for (int m = 1; m <= 4; m++)
                 {
                     sb.AppendLine($"#define MF{n}x{m} {scalar}{n}x{m}");
                 }

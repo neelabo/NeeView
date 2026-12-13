@@ -134,7 +134,10 @@ namespace NeeView.SuperResolution
         /// <summary>Compiles without any cache.</summary>
         public static byte[] Compile(string source, string sourceName)
         {
-            var result = Compiler.Compile(source, Array.Empty<ShaderMacro>(), null!, SrPassSource.EntryPoint, sourceName, SrPassSource.Profile, Flags, out Blob blob, out Blob errorBlob);
+            // Passed as UTF-8 bytes: the string overload gives the compiler the length in characters,
+            // which cuts off the end of a source with non-ASCII characters (e.g. comments in Chinese).
+            var bytes = Encoding.UTF8.GetBytes(source);
+            var result = Compiler.Compile(bytes.AsSpan(), Array.Empty<ShaderMacro>(), null!, SrPassSource.EntryPoint, sourceName, SrPassSource.Profile, Flags, out Blob blob, out Blob errorBlob);
             try
             {
                 if (result.Failure || blob is null)
