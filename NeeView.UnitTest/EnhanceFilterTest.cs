@@ -72,7 +72,7 @@ namespace NeeView.UnitTest
         public void UpscaleMatchesRunnerOutputTest()
         {
             var png = CreateTestPng(96, 64);
-            var config = CreateConfig(Upscale);
+            var config = Compiled(CreateConfig(Upscale));
 
             var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(192, 128), config, CancellationToken.None);
 
@@ -120,7 +120,7 @@ namespace NeeView.UnitTest
         {
             // 1.5x: the x2 upscale overshoots, the shrink fits it to the target, and the second upscale is skipped.
             var png = CreateTestPng(80, 60);
-            var config = CreateConfig(Invert, Upscale, Shrink, Upscale);
+            var config = Compiled(CreateConfig(Invert, Upscale, Shrink, Upscale));
 
             var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(120, 0), config, CancellationToken.None);
 
@@ -133,7 +133,7 @@ namespace NeeView.UnitTest
         public void UpscaleFilterSkippedWhenNotUpscalingTest()
         {
             var png = CreateTestPng(96, 64);
-            var config = CreateConfig(Upscale);
+            var config = Compiled(CreateConfig(Upscale));
             Assert.Null(_service.TryCreate(new MemoryStream(png), null, Size.Empty, config, CancellationToken.None));
             Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(96, 64), config, CancellationToken.None));
             Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(48, 32), config, CancellationToken.None));
@@ -146,7 +146,7 @@ namespace NeeView.UnitTest
         {
             // No rule of NeeView's own such as "only when upscaling": a filter without //!WHEN always runs.
             var png = CreateTestPng(96, 64);
-            var config = CreateConfig(Invert);
+            var config = Compiled(CreateConfig(Invert));
 
             foreach (var size in new[] { Size.Empty, new Size(96, 64), new Size(48, 32), new Size(192, 128) })
             {
@@ -192,31 +192,38 @@ namespace NeeView.UnitTest
             var png = CreateTestPng(64, 64);
             Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("NoSuch/Filter"), CancellationToken.None));
 
-            var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("NoSuch/Filter", Upscale), CancellationToken.None);
+            var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(128, 128), Compiled(CreateConfig("NoSuch/Filter", Upscale)), CancellationToken.None);
             Assert.NotNull(bitmap);
             Assert.Equal(128, bitmap.PixelWidth);
         }
 
         [Fact]
-        public void CompileErrorIsRememberedUntilRefreshTest()
+        public async Task CompileErrorIsRememberedUntilRefreshTest()
         {
             File.WriteAllText(Path.Combine(_folder, "Broken.hlsl"), BrokenFilter);
             using var service = new EnhanceFilterService(() => _folder, null, () => 4_000_000);
             var changes = 0;
-            service.CompileErrorsChanged += (s, e) => changes++;
+            var failed = new List<string>();
+            service.CompileErrorsChanged += (s, e) => Interlocked.Increment(ref changes);
+            service.CompileFailed += (s, e) => { lock (failed) failed.Add(e.DisplayName); };
             var entry = service.Library.Find("Broken")!;
             Assert.NotNull(entry.Effect);
             Assert.Null(service.GetError(entry));
 
-            // The broken layer is skipped; the other one still runs.
-            var png = CreateTestPng(64, 64);
-            var bitmap = service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("Broken", Upscale), CancellationToken.None);
-            Assert.NotNull(bitmap);
-            Assert.Equal(128, bitmap.PixelWidth);
+            var config = CreateConfig("Broken", Upscale);
+            await service.RequestCompile(config);
             Assert.Contains("undefined_function", service.GetError(entry));
             Assert.Equal(1, changes);
+            Assert.Equal(new[] { "Broken" }, failed);
 
-            // Not compiled again for the next page.
+            // The broken layer is skipped; the other one runs.
+            var png = CreateTestPng(64, 64);
+            var bitmap = service.TryCreate(new MemoryStream(png), null, new Size(128, 128), config, CancellationToken.None);
+            Assert.NotNull(bitmap);
+            Assert.Equal(128, bitmap.PixelWidth);
+
+            // Not compiled again.
+            await service.RequestCompile(CreateConfig("Broken"));
             Assert.Null(service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("Broken"), CancellationToken.None));
             Assert.Equal(1, changes);
 
@@ -234,7 +241,7 @@ namespace NeeView.UnitTest
             {
                 Mode = BitmapCreateMode.HighQuality,
                 ProcessImageSettings = new ProcessImageSettings(),
-                ImageEnhanceFilter = CreateConfig(Upscale),
+                ImageEnhanceFilter = Compiled(CreateConfig(Upscale)),
             };
 
             var bitmap = new BitmapFactory().CreateBitmapSource(new MemoryStream(png), null, new Size(120, 90), setting, CancellationToken.None);
@@ -247,7 +254,7 @@ namespace NeeView.UnitTest
         public void BitmapFactoryWithoutResizeFilterTest()
         {
             var png = CreateTestPng(80, 60);
-            var setting = new BitmapCreateSetting { ImageEnhanceFilter = CreateConfig(Upscale) };
+            var setting = new BitmapCreateSetting { ImageEnhanceFilter = Compiled(CreateConfig(Upscale)) };
             var factory = new BitmapFactory();
 
             // Applied: the filtered image is returned as is (the view scales it).
@@ -267,9 +274,52 @@ namespace NeeView.UnitTest
             var factory = new BitmapFactory();
             var plain = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting(), CancellationToken.None);
 
-            var inverted = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { ImageEnhanceFilter = CreateConfig(Invert) }, CancellationToken.None);
+            var inverted = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { ImageEnhanceFilter = Compiled(CreateConfig(Invert)) }, CancellationToken.None);
             Assert.Equal(80, inverted.PixelWidth);
             Assert.NotEqual(Pixels(plain), Pixels(inverted));
+        }
+
+        [Fact]
+        public async Task PageIsMadeWithoutFiltersWhileCompilingTest()
+        {
+            // A page does not wait for a compilation (beyond a short time): it is made without the filters,
+            // and made again when the compilation ends (Version changes).
+            using var service = new EnhanceFilterService(() => _folder, null, () => 4_000_000) { ReadyWaitTime = TimeSpan.Zero };
+            var completed = new List<(bool, bool)>();
+            service.CompileCompleted += (s, e) => { lock (completed) completed.Add((e.HasCompiled, e.RemakesPages)); };
+            var config = CreateConfig(Invert);
+            var png = CreateTestPng(64, 64);
+            var version = service.Version;
+
+            Assert.Null(service.TryCreate(new MemoryStream(png), null, Size.Empty, config, CancellationToken.None));
+
+            await service.RequestCompile(config);
+            Assert.Equal([(true, true)], completed);
+            Assert.NotEqual(version, service.Version);
+            var bitmap = service.TryCreate(new MemoryStream(png), null, Size.Empty, config, CancellationToken.None);
+            Assert.NotNull(bitmap);
+        }
+
+        [Fact]
+        public async Task CachedFiltersAreWaitedForTest()
+        {
+            // Filters in the disk cache are ready within the short wait: the first page is made with them,
+            // without a notice (nothing was compiled) and without being made again.
+            var cache = Path.Combine(_folder, "cache");
+            var config = CreateConfig(Invert);
+            using (var first = new EnhanceFilterService(() => _folder, cache, () => 4_000_000))
+            {
+                await first.RequestCompile(config);
+            }
+
+            using var service = new EnhanceFilterService(() => _folder, cache, () => 4_000_000);
+            var completed = new List<(bool, bool)>();
+            service.CompileCompleted += (s, e) => { lock (completed) completed.Add((e.HasCompiled, e.RemakesPages)); };
+            var version = service.Version;
+
+            Assert.NotNull(service.TryCreate(new MemoryStream(CreateTestPng(64, 64)), null, Size.Empty, config, CancellationToken.None));
+            Assert.Equal(version, service.Version);
+            lock (completed) Assert.Equal([(false, false)], completed);
         }
 
         [Fact]
@@ -312,6 +362,15 @@ namespace NeeView.UnitTest
                 {{body}}
             }
             """;
+
+        /// <summary>
+        /// Compiles the filters of the settings with the test's service, as the application does when they are chosen.
+        /// </summary>
+        private ImageEnhanceFilterConfig Compiled(ImageEnhanceFilterConfig config)
+        {
+            _service.RequestCompile(config).Wait();
+            return config;
+        }
 
         private static ImageEnhanceFilterConfig CreateConfig(params string[] ids)
         {

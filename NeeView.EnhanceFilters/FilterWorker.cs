@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace NeeView.EnhanceFilters
 {
@@ -10,8 +11,8 @@ namespace NeeView.EnhanceFilters
     /// <remarks>
     /// The device is created on first use and recreated after it is lost. High-priority jobs
     /// (the page on screen) run before low-priority jobs (prefetch). Compile effects with
-    /// <see cref="ShaderCompiler.CompileEffect"/> before calling <see cref="Run"/> so that
-    /// compilation does not hold up the GPU queue.
+    /// <see cref="ShaderCompiler.BeginCompile"/> and wait for them before calling <see cref="Run"/>,
+    /// so that compilation does not hold up the GPU queue.
     /// </remarks>
     public sealed class FilterWorker : IDisposable
     {
@@ -55,7 +56,7 @@ namespace NeeView.EnhanceFilters
         public FilterImage? Run(FilterImage image, int targetWidth, int targetHeight, IReadOnlyList<FilterLayer> layers, bool highPriority, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            var job = new Job(image, targetWidth, targetHeight, layers, token);
+            var job = new Job((runner, t) => runner.Run(image, targetWidth, targetHeight, layers, t), token);
             LinkedListNode<Job> node;
             lock (_lock)
             {
@@ -94,17 +95,51 @@ namespace NeeView.EnhanceFilters
         }
 
 
-        private sealed class Job(FilterImage image, int targetWidth, int targetHeight, IReadOnlyList<FilterLayer> layers, CancellationToken token)
+        /// <summary>
+        /// Has the driver translate shaders to the code of the GPU ahead of their first run, as low-priority
+        /// jobs (one per shader, so that the page on screen can go in between). The translation can take
+        /// seconds for a large filter the first time (the driver keeps its own cache).
+        /// </summary>
+        /// <returns>A task that ends when every shader is done or failed (a failure shows again when the filter runs).</returns>
+        public Task PrepareShaders(IReadOnlyList<byte[]> bytecodes)
         {
-            public FilterImage Image { get; } = image;
-            public int TargetWidth { get; } = targetWidth;
-            public int TargetHeight { get; } = targetHeight;
-            public IReadOnlyList<FilterLayer> Layers { get; } = layers;
+            var tasks = new List<Task>();
+            lock (_lock)
+            {
+                if (_disposed) return Task.CompletedTask;
+                foreach (var bytecode in bytecodes)
+                {
+                    var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var job = new Job((runner, t) => { runner.Device.GetComputeShader(bytecode); return null; }, CancellationToken.None)
+                    {
+                        Completed = () => completion.TrySetResult(),
+                    };
+                    _low.AddLast(job);
+                    tasks.Add(completion.Task);
+                }
+                Monitor.PulseAll(_lock);
+            }
+            return Task.WhenAll(tasks);
+        }
+
+
+        private sealed class Job(Func<FilterRunner, CancellationToken, FilterImage?> work, CancellationToken token)
+        {
+            public Func<FilterRunner, CancellationToken, FilterImage?> Work { get; } = work;
             public CancellationToken Token { get; } = token;
             public ManualResetEventSlim Done { get; } = new(false);
             public bool Started { get; set; }
             public FilterImage? Result { get; set; }
             public Exception? Error { get; set; }
+
+            /// <summary>Called after <see cref="Done"/> is set, for jobs nobody waits on.</summary>
+            public Action? Completed { get; init; }
+
+            public void Finish()
+            {
+                Done.Set();
+                Completed?.Invoke();
+            }
         }
 
         private void WorkerLoop()
@@ -135,7 +170,7 @@ namespace NeeView.EnhanceFilters
                         AdapterName = _device.AdapterName;
                         IsWarp = _device.IsWarp;
                     }
-                    job.Result = _runner.Run(job.Image, job.TargetWidth, job.TargetHeight, job.Layers, job.Token);
+                    job.Result = job.Work(_runner, job.Token);
                 }
                 catch (GpuDeviceLostException ex)
                 {
@@ -148,7 +183,7 @@ namespace NeeView.EnhanceFilters
                 }
                 finally
                 {
-                    job.Done.Set();
+                    job.Finish();
                 }
             }
 
@@ -170,8 +205,8 @@ namespace NeeView.EnhanceFilters
             {
                 if (_disposed) return;
                 _disposed = true;
-                foreach (var job in _high) { job.Error = new ObjectDisposedException(nameof(FilterWorker)); job.Done.Set(); }
-                foreach (var job in _low) { job.Error = new ObjectDisposedException(nameof(FilterWorker)); job.Done.Set(); }
+                foreach (var job in _high) { job.Error = new ObjectDisposedException(nameof(FilterWorker)); job.Finish(); }
+                foreach (var job in _low) { job.Error = new ObjectDisposedException(nameof(FilterWorker)); job.Finish(); }
                 _high.Clear();
                 _low.Clear();
                 Monitor.PulseAll(_lock);

@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -34,7 +35,7 @@ namespace NeeView
 
 
     /// <summary>
-    /// Enhance filters: filter library, compile cache and GPU worker.
+    /// Enhance filters: filter library, background compilation and GPU worker.
     /// </summary>
     public sealed partial class EnhanceFilterService : IDisposable
     {
@@ -44,8 +45,14 @@ namespace NeeView
                 () => Config.Current.EnhanceFilterSetting.FilterFolder,
                 SaveDataProfile.ShaderCachePath,
                 () => Config.Current.EnhanceFilterSetting.MaxInputPixels);
-            // Application lifetime: the subscription is never removed.
+            // Application lifetime: the subscriptions are never removed.
             Config.Current.EnhanceFilterSetting.SubscribePropertyChanged(nameof(EnhanceFilterSettingConfig.FilterFolder), (s, e) => service.Refresh());
+            // Compile the filters as soon as they are chosen (also when the effect profile changes), and
+            // again after the filter files were read again.
+            var config = Config.Current.ImageEnhanceFilter;
+            config.PropertyChanged += (s, e) => service.RequestCompile(config);
+            service.EffectsChanged += (s, e) => service.RequestCompile(config);
+            service.RequestCompile(config);
             return service;
         });
 
@@ -91,7 +98,7 @@ namespace NeeView
         public event EventHandler? EffectsChanged;
 
         /// <summary>
-        /// Raised when a filter failed to compile (on the thread that compiled it).
+        /// Raised when a filter failed to compile (on a compile thread).
         /// </summary>
         [Subscribable]
         public event EventHandler? CompileErrorsChanged;
@@ -101,7 +108,7 @@ namespace NeeView
         public ShaderCompiler Compiler => _compiler;
 
         /// <summary>
-        /// Incremented whenever the effect files may have changed; part of the picture cache key.
+        /// Incremented whenever the effect files may have changed or a compilation ended; part of the picture cache key.
         /// </summary>
         public int Version => _version;
 
@@ -158,9 +165,21 @@ namespace NeeView
 
         public long GetCacheSize() => _compiler.GetCacheSize();
 
+        /// <summary>
+        /// Deletes the compiled shaders, then compiles the filters of the settings again in the background.
+        /// </summary>
         public void ClearCache()
         {
+            CancelCompiles();
             _compiler.ClearCache();
+
+            List<string> ids;
+            lock (_requestLock)
+            {
+                ids = _requestedIds;
+            }
+            var sequence = Interlocked.Increment(ref _requestSequence);
+            Task.Run(() => RequestCompileCore(ids, sequence));
         }
 
         /// <summary>
@@ -211,36 +230,37 @@ namespace NeeView
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!config.IsActive) return null;
 
-            var layers = ResolveLayers(config);
-            if (layers.Count == 0) return null;
-
-            // Nothing to do at this size: skip decoding (the size of the image is known before decoding).
+            // Nothing to do at this size, or the filters are not ready: skip decoding (the size of the image is known before decoding).
             if (info is not null && info.PixelWidth > 0 && info.PixelHeight > 0)
             {
                 var (width, height) = info.IsTranspose ? (info.PixelHeight, info.PixelWidth) : (info.PixelWidth, info.PixelHeight);
-                if (SelectLayers(layers, size, width, height).Count == 0) return null;
+                if (SelectReadyLayers(config, size, width, height, token) is null) return null;
             }
 
             // Decoded at its own size; the default decoder applies the EXIF orientation.
             var source = DefaultBitmapFactory.Create(stream, info, Size.Empty, token);
             var (targetWidth, targetHeight) = GetTargetSize(size, source.PixelWidth, source.PixelHeight);
 
-            // Compile here (may take seconds the first time) so that the GPU queue is not held up.
-            // Only the layers that will run are compiled; a layer that fails is dropped and the
-            // conditions are evaluated again, since the sizes after it change.
-            List<FilterLayer> selected;
-            while (true)
-            {
-                token.ThrowIfCancellationRequested();
-                selected = SelectLayers(layers, size, source.PixelWidth, source.PixelHeight);
-                if (selected.Count == 0) return null;
-
-                var failed = selected.FirstOrDefault(e => !TryCompile(e.Effect));
-                if (failed is null) break;
-                layers.Remove(failed);
-            }
+            token.ThrowIfCancellationRequested();
+            var selected = SelectReadyLayers(config, size, source.PixelWidth, source.PixelHeight, token);
+            if (selected is null) return null;
 
             return _worker.Value.Run(ToImage(source), targetWidth, targetHeight, selected, !EnhanceFilterPriority.IsPrefetch, token);
+        }
+
+        /// <summary>
+        /// The layers that run at this size, when they are all ready (see IsReady); null when no layer runs or
+        /// they are not ready. A filter that failed to compile meanwhile is left out and the layers are selected again.
+        /// </summary>
+        private List<FilterLayer>? SelectReadyLayers(ImageEnhanceFilterConfig config, Size size, int sourceWidth, int sourceHeight, CancellationToken token)
+        {
+            while (true)
+            {
+                var selected = SelectLayers(ResolveLayers(config), size, sourceWidth, sourceHeight);
+                if (selected.Count == 0) return null;
+                if (IsReady(selected, token)) return selected;
+                if (!selected.Any(e => _compileErrors.TryGetValue(e.Effect, out _))) return null;
+            }
         }
 
         /// <summary>
@@ -252,28 +272,6 @@ namespace NeeView
             if ((long)sourceWidth * sourceHeight > _maxInputPixels()) return [];
             var (targetWidth, targetHeight) = GetTargetSize(size, sourceWidth, sourceHeight);
             return FilterRunner.SelectLayers(sourceWidth, sourceHeight, targetWidth, targetHeight, layers);
-        }
-
-        /// <summary>
-        /// Compiles the filter, or returns false when it does not compile. A failure is remembered
-        /// until <see cref="Refresh"/>, so that a broken filter is not compiled again for every page.
-        /// </summary>
-        private bool TryCompile(FilterEffect effect)
-        {
-            if (_compileErrors.TryGetValue(effect, out _)) return false;
-
-            try
-            {
-                _compiler.CompileEffect(effect);
-                return true;
-            }
-            catch (FilterException ex)
-            {
-                Debug.WriteLine($"ImageEnhanceFilter: {ex.Message}");
-                _compileErrors.AddOrUpdate(effect, ex.Message);
-                CompileErrorsChanged?.Invoke(this, EventArgs.Empty);
-                return false;
-            }
         }
 
         private List<FilterLayer> ResolveLayers(ImageEnhanceFilterConfig config)
@@ -310,6 +308,7 @@ namespace NeeView
         {
             if (_disposed) return;
             _disposed = true;
+            CancelCompiles();
             if (_worker.IsValueCreated) _worker.Value.Dispose();
         }
     }

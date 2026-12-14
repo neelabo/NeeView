@@ -33,7 +33,8 @@ namespace NeeView.EnhanceFilters
         });
 
         private readonly ConcurrentDictionary<string, Lazy<byte[]>> _memory = new();
-        private readonly ConditionalWeakTable<FilterEffect, byte[][]> _effects = new();
+        private readonly ConditionalWeakTable<FilterEffect, EffectCompilation> _compilations = new();
+        private readonly object _compilationsLock = new();
         private int _compiledCount;
         private int _diskHitCount;
 
@@ -61,10 +62,13 @@ namespace NeeView.EnhanceFilters
         /// The same array instance is returned for the same source.
         /// </summary>
         /// <exception cref="FilterException">Compilation failed; the message holds the compiler output.</exception>
-        public byte[] GetBytecode(string source, string sourceName)
+        public byte[] GetBytecode(string source, string sourceName) => GetBytecode(source, sourceName, null);
+
+        /// <param name="compiling">Called before compiling, when the source is in neither cache.</param>
+        private byte[] GetBytecode(string source, string sourceName, Action? compiling)
         {
             var key = ComputeKey(source);
-            var lazy = _memory.GetOrAdd(key, k => new Lazy<byte[]>(() => LoadOrCompile(k, source, sourceName), LazyThreadSafetyMode.ExecutionAndPublication));
+            var lazy = _memory.GetOrAdd(key, k => new Lazy<byte[]>(() => LoadOrCompile(k, source, sourceName, compiling), LazyThreadSafetyMode.ExecutionAndPublication));
             try
             {
                 return lazy.Value;
@@ -77,29 +81,67 @@ namespace NeeView.EnhanceFilters
         }
 
         /// <summary>
-        /// Returns the bytecode of every pass of an effect (index = pass number - 1), compiling the
-        /// passes in parallel when they are not cached. Thread-safe.
+        /// Starts compiling every pass of an effect on the background compile threads, or returns the
+        /// compilation already started or finished for it. A compilation that failed or was canceled
+        /// before it finished is started again. Thread-safe; returns at once.
+        /// </summary>
+        public EffectCompilation BeginCompile(FilterEffect effect)
+        {
+            lock (_compilationsLock)
+            {
+                if (_compilations.TryGetValue(effect, out var current) && !current.IsFaulted && (!current.IsCanceled || current.IsCompletedSuccessfully))
+                {
+                    return current;
+                }
+
+                var compilation = new EffectCompilation(effect);
+                _compilations.AddOrUpdate(effect, compilation);
+                if (effect.Passes.Count == 0)
+                {
+                    compilation.Finish();
+                    return compilation;
+                }
+                for (int i = 0; i < effect.Passes.Count; i++)
+                {
+                    var index = i;
+                    var pass = effect.Passes[i];
+                    // The source is built on the compile thread: a large effect has megabytes of weights.
+                    CompilePool.Enqueue(() => compilation.RunPass(index,
+                        () => GetBytecode(FilterPassSource.Build(effect, pass), $"{effect.Path} (pass {pass.Number})", compilation.MarkCompiling)));
+                }
+                return compilation;
+            }
+        }
+
+        /// <summary>
+        /// The compilation started for an effect, or null.
+        /// </summary>
+        public EffectCompilation? FindCompilation(FilterEffect effect)
+        {
+            lock (_compilationsLock)
+            {
+                return _compilations.TryGetValue(effect, out var compilation) ? compilation : null;
+            }
+        }
+
+        /// <summary>
+        /// Returns the bytecode of every pass of an effect (index = pass number - 1), compiling the passes
+        /// on the compile threads when they are not cached, and waits for them. Thread-safe.
         /// </summary>
         /// <exception cref="FilterException">A pass failed to compile.</exception>
         public byte[][] CompileEffect(FilterEffect effect)
         {
-            return _effects.GetValue(effect, e =>
+            while (true)
             {
-                var result = new byte[e.Passes.Count][];
                 try
                 {
-                    Parallel.For(0, e.Passes.Count, i =>
-                    {
-                        var pass = e.Passes[i];
-                        result[i] = GetBytecode(FilterPassSource.Build(e, pass), $"{e.Path} (pass {pass.Number})");
-                    });
+                    return BeginCompile(effect).Task.GetAwaiter().GetResult();
                 }
-                catch (AggregateException ex)
+                catch (OperationCanceledException)
                 {
-                    throw new FilterException(string.Join("\n", ex.InnerExceptions.Select(x => x.Message).Distinct()));
+                    // Canceled by whoever started it, while this caller still needs it: start again.
                 }
-                return result;
-            });
+            }
         }
 
         /// <summary>Total size in bytes of the disk cache.</summary>
@@ -113,7 +155,10 @@ namespace NeeView.EnhanceFilters
         public void ClearCache()
         {
             _memory.Clear();
-            _effects.Clear();
+            lock (_compilationsLock)
+            {
+                _compilations.Clear();
+            }
             if (CacheDirectory is null || !Directory.Exists(CacheDirectory)) return;
             foreach (var file in Directory.EnumerateFiles(CacheDirectory).Where(e => e.EndsWith(".cso", StringComparison.OrdinalIgnoreCase) || e.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)))
             {
@@ -155,7 +200,7 @@ namespace NeeView.EnhanceFilters
         }
 
 
-        private byte[] LoadOrCompile(string key, string source, string sourceName)
+        private byte[] LoadOrCompile(string key, string source, string sourceName, Action? compiling)
         {
             var file = CacheDirectory is null ? null : Path.Combine(CacheDirectory, key + ".cso");
             if (file is not null && File.Exists(file))
@@ -172,6 +217,7 @@ namespace NeeView.EnhanceFilters
                 }
             }
 
+            compiling?.Invoke();
             var bytecode = Compile(source, sourceName);
             Interlocked.Increment(ref _compiledCount);
 
