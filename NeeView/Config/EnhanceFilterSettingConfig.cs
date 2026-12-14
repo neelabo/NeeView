@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace NeeView
 {
     /// <summary>
-    /// Application-wide settings of the enhance filters (user filter folder, limits)
+    /// Application-wide settings of the enhance filters (filter folder, limits)
     /// </summary>
     [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
     public partial class EnhanceFilterSettingConfig : ObservableObject
@@ -19,7 +19,7 @@ namespace NeeView
 
 
         /// <summary>
-        /// User filter folder. The bundled filter folder is always scanned too; a user filter with the same ID overrides it.
+        /// The only folder filters are read from: every *.hlsl in it and its subfolders is listed.
         /// </summary>
         [JsonIgnore]
         [PropertyPath(FileDialogType = Windows.Controls.FileDialogType.Directory)]

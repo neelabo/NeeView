@@ -19,11 +19,10 @@ namespace NeeView.EnhanceFilters
         /// <summary>
         /// An entry whose effect is already known: parsed, or failed with <paramref name="error"/>.
         /// </summary>
-        public FilterEntry(string id, string path, string root, DateTime lastWriteTime, long length, FilterEffect? effect, string? error)
+        public FilterEntry(string id, string path, DateTime lastWriteTime, long length, FilterEffect? effect, string? error)
         {
             Id = id;
             Path = path;
-            Root = root;
             LastWriteTime = lastWriteTime;
             Length = length;
             Description = effect?.Description;
@@ -35,11 +34,10 @@ namespace NeeView.EnhanceFilters
         /// <summary>
         /// An entry known from its file header only: the whole file is parsed on the first use of <see cref="Effect"/>.
         /// </summary>
-        public FilterEntry(string id, string path, string root, DateTime lastWriteTime, long length, FilterHeader header)
+        public FilterEntry(string id, string path, DateTime lastWriteTime, long length, FilterHeader header)
         {
             Id = id;
             Path = path;
-            Root = root;
             LastWriteTime = lastWriteTime;
             Length = length;
             Description = header.Description;
@@ -49,9 +47,6 @@ namespace NeeView.EnhanceFilters
         public string Id { get; }
 
         public string Path { get; }
-
-        /// <summary>The folder the effect was found in.</summary>
-        public string Root { get; }
 
         public DateTime LastWriteTime { get; }
         public long Length { get; }
@@ -105,31 +100,29 @@ namespace NeeView.EnhanceFilters
     }
 
     /// <summary>
-    /// Finds effect files (*.hlsl) in a list of folders.
+    /// Finds effect files (*.hlsl) in a folder and its subfolders.
     /// </summary>
     /// <remarks>
-    /// Folders are given in priority order: an effect in a later folder overrides one with the same
-    /// ID in an earlier folder (bundled folder first, user folder last). A scan reads only the file
-    /// headers; an effect is parsed when it is first used (<see cref="FilterEntry.Effect"/>). Files whose
-    /// time stamp and size did not change since the last scan keep their entry. Thread-safe.
+    /// A scan reads only the file headers; an effect is parsed when it is first used (<see cref="FilterEntry.Effect"/>).
+    /// Files whose time stamp and size did not change since the last scan keep their entry. Thread-safe.
     /// </remarks>
     public sealed class FilterLibrary
     {
         private readonly object _lock = new();
-        private IReadOnlyList<string> _roots;
+        private string _folder;
         private Dictionary<string, FilterEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
         private bool _scanned;
 
 
-        public FilterLibrary(IEnumerable<string> roots)
+        public FilterLibrary(string folder)
         {
-            _roots = roots.ToList();
+            _folder = folder;
         }
 
 
-        public IReadOnlyList<string> Roots
+        public string Folder
         {
-            get { lock (_lock) return _roots; }
+            get { lock (_lock) return _folder; }
         }
 
         /// <summary>All effects, sorted by ID. Scans on first use.</summary>
@@ -145,16 +138,16 @@ namespace NeeView.EnhanceFilters
             }
         }
 
-        public void SetRoots(IEnumerable<string> roots)
+        public void SetFolder(string folder)
         {
             lock (_lock)
             {
-                _roots = roots.ToList();
+                _folder = folder;
                 _scanned = false;
             }
         }
 
-        /// <summary>Scans the folders again.</summary>
+        /// <summary>Scans the folder again.</summary>
         public void Refresh()
         {
             lock (_lock)
@@ -173,9 +166,9 @@ namespace NeeView.EnhanceFilters
             }
         }
 
-        public static string GetId(string root, string path)
+        public static string GetId(string folder, string path)
         {
-            var relative = System.IO.Path.GetRelativePath(root, path);
+            var relative = System.IO.Path.GetRelativePath(folder, path);
             return System.IO.Path.ChangeExtension(relative, null).Replace('\\', '/');
         }
 
@@ -184,51 +177,49 @@ namespace NeeView.EnhanceFilters
         {
             var previous = _entries;
             var entries = new Dictionary<string, FilterEntry>(StringComparer.OrdinalIgnoreCase);
-            foreach (var root in _roots)
+            foreach (var file in EnumerateFiles(_folder))
             {
-                if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
-
-                IEnumerable<string> files;
-                try
+                var id = GetId(_folder, file);
+                var info = new FileInfo(file);
+                if (previous.TryGetValue(id, out var old) && string.Equals(old.Path, info.FullName, StringComparison.OrdinalIgnoreCase)
+                    && old.LastWriteTime == info.LastWriteTimeUtc && old.Length == info.Length)
                 {
-                    files = Directory.EnumerateFiles(root, "*.hlsl", SearchOption.AllDirectories).ToList();
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                {
+                    entries[id] = old;
                     continue;
                 }
 
-                foreach (var file in files)
+                // Only the header: the rest is parsed when the effect is used.
+                FilterEntry entry;
+                try
                 {
-                    var id = GetId(root, file);
-                    var info = new FileInfo(file);
-                    if (previous.TryGetValue(id, out var old) && string.Equals(old.Path, info.FullName, StringComparison.OrdinalIgnoreCase)
-                        && old.LastWriteTime == info.LastWriteTimeUtc && old.Length == info.Length)
-                    {
-                        entries[id] = old;
-                        continue;
-                    }
-
-                    // Only the header: the rest is parsed when the effect is used.
-                    FilterEntry entry;
-                    try
-                    {
-                        var header = FilterParser.ReadHeader(info.FullName);
-                        entry = new FilterEntry(id, info.FullName, root, info.LastWriteTimeUtc, info.Length, header);
-                    }
-                    catch (FilterException ex)
-                    {
-                        entry = new FilterEntry(id, info.FullName, root, info.LastWriteTimeUtc, info.Length, null, ex.Message);
-                    }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                    {
-                        entry = new FilterEntry(id, info.FullName, root, info.LastWriteTimeUtc, info.Length, null, ex.Message);
-                    }
-                    entries[id] = entry;
+                    var header = FilterParser.ReadHeader(info.FullName);
+                    entry = new FilterEntry(id, info.FullName, info.LastWriteTimeUtc, info.Length, header);
                 }
+                catch (FilterException ex)
+                {
+                    entry = new FilterEntry(id, info.FullName, info.LastWriteTimeUtc, info.Length, null, ex.Message);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    entry = new FilterEntry(id, info.FullName, info.LastWriteTimeUtc, info.Length, null, ex.Message);
+                }
+                entries[id] = entry;
             }
             _entries = entries;
             _scanned = true;
+        }
+
+        private static List<string> EnumerateFiles(string folder)
+        {
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return [];
+            try
+            {
+                return Directory.EnumerateFiles(folder, "*.hlsl", SearchOption.AllDirectories).ToList();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return [];
+            }
         }
     }
 }

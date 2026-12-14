@@ -26,7 +26,6 @@ namespace NeeView
         public static string DefaultPlaylistsFolder => Environment.GetUserDataPath(PlaylistsFolder);
         public static string DefaultScriptsFolder => Environment.GetUserDataPath(ScriptsFolder);
         public static string DefaultEnhanceFiltersFolder => Environment.GetUserDataPath(EnhanceFiltersFolder);
-        public static string BundledEnhanceFiltersFolder => Path.Combine(Environment.LibrariesPath, "Libraries", EnhanceFiltersFolder);
         public static string ShaderCachePath => Path.Combine(Environment.LocalApplicationDataPath, ShaderCacheFolder);
     }
 }

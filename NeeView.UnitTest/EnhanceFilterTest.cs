@@ -55,7 +55,7 @@ namespace NeeView.UnitTest
             File.WriteAllText(Path.Combine(_folder, Invert + ".hlsl"), InvertFilter);
             File.WriteAllText(Path.Combine(_folder, Shrink + ".hlsl"), ShrinkFilter);
 
-            _service = new EnhanceFilterService(() => [_folder], null, () => 4_000_000);
+            _service = new EnhanceFilterService(() => _folder, null, () => 4_000_000);
             EnhanceFilterService.OverrideCurrent(_service);
         }
 
@@ -182,7 +182,7 @@ namespace NeeView.UnitTest
             Assert.True(_service.WillRun(CreateConfig(Invert), new Size(50, 50), source));
             Assert.False(_service.WillRun(new ImageEnhanceFilterConfig { IsEnabled = false, Layers = { new EnhanceFilterLayer { EffectId = Invert } } }, new Size(50, 50), source));
 
-            using var limited = new EnhanceFilterService(() => [_folder], null, () => 9_999);
+            using var limited = new EnhanceFilterService(() => _folder, null, () => 9_999);
             Assert.False(limited.WillRun(CreateConfig(Invert), new Size(200, 200), source));
         }
 
@@ -201,7 +201,7 @@ namespace NeeView.UnitTest
         public void CompileErrorIsRememberedUntilRefreshTest()
         {
             File.WriteAllText(Path.Combine(_folder, "Broken.hlsl"), BrokenFilter);
-            using var service = new EnhanceFilterService(() => [_folder], null, () => 4_000_000);
+            using var service = new EnhanceFilterService(() => _folder, null, () => 4_000_000);
             var changes = 0;
             service.CompileErrorsChanged += (s, e) => changes++;
             var entry = service.Library.Find("Broken")!;

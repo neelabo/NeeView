@@ -41,7 +41,7 @@ namespace NeeView
         private static readonly Lazy<EnhanceFilterService> _current = new(() =>
         {
             var service = new EnhanceFilterService(
-                () => [SaveDataProfile.BundledEnhanceFiltersFolder, Config.Current.EnhanceFilterSetting.FilterFolder],
+                () => Config.Current.EnhanceFilterSetting.FilterFolder,
                 SaveDataProfile.ShaderCachePath,
                 () => Config.Current.EnhanceFilterSetting.MaxInputPixels);
             // Application lifetime: the subscription is never removed.
@@ -49,7 +49,7 @@ namespace NeeView
             return service;
         });
 
-        private readonly Func<IEnumerable<string>> _roots;
+        private readonly Func<string> _folder;
         private readonly Func<int> _maxInputPixels;
         private readonly ShaderCompiler _compiler;
         private readonly FilterLibrary _library;
@@ -59,15 +59,15 @@ namespace NeeView
         private bool _disposed;
 
 
-        /// <param name="roots">Effect folders in priority order (bundled first, user last).</param>
+        /// <param name="folder">Filter folder; its subfolders are searched too.</param>
         /// <param name="cacheDirectory">Compiled shader cache folder, or null for a memory-only cache.</param>
         /// <param name="maxInputPixels">Images with more source pixels are not processed.</param>
-        public EnhanceFilterService(Func<IEnumerable<string>> roots, string? cacheDirectory, Func<int> maxInputPixels)
+        public EnhanceFilterService(Func<string> folder, string? cacheDirectory, Func<int> maxInputPixels)
         {
-            _roots = roots;
+            _folder = folder;
             _maxInputPixels = maxInputPixels;
             _compiler = new ShaderCompiler(cacheDirectory);
-            _library = new FilterLibrary(roots());
+            _library = new FilterLibrary(folder());
             _worker = new Lazy<FilterWorker>(() => new FilterWorker(_compiler), LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
@@ -109,11 +109,11 @@ namespace NeeView
 
 
         /// <summary>
-        /// Scans the effect folders again (e.g. after the user added or edited a filter).
+        /// Scans the filter folder again (e.g. after the user added or edited a filter).
         /// </summary>
         public void Refresh()
         {
-            _library.SetRoots(_roots());
+            _library.SetFolder(_folder());
             _library.Refresh();
             // Compile again: an unchanged filter keeps its instance, but a file it includes may have been fixed.
             _compileErrors.Clear();
@@ -133,13 +133,13 @@ namespace NeeView
         }
 
         /// <summary>
-        /// Opens the user filter folder in the file manager, creating it when missing.
+        /// Opens the filter folder in the file manager, creating it when missing.
         /// </summary>
         public void OpenFilterFolder()
         {
             if (_disposed) return;
 
-            var path = Config.Current.EnhanceFilterSetting.FilterFolder;
+            var path = _folder();
 
             try
             {

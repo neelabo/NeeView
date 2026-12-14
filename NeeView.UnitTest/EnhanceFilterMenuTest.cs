@@ -61,7 +61,7 @@ namespace NeeView.UnitTest
         private static List<EnhanceFilterChoice> Items(params string[] ids)
         {
             // Without an effect, the name shown is the file name.
-            return ids.Select(id => EnhanceFilterChoice.Create(new FilterEntry(id, id + ".hlsl", "", DateTime.MinValue, 0, null, null), false)).ToList();
+            return ids.Select(id => EnhanceFilterChoice.Create(new FilterEntry(id, id + ".hlsl", DateTime.MinValue, 0, null, null), false)).ToList();
         }
     }
 }
