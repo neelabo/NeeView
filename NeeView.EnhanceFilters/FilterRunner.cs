@@ -209,15 +209,25 @@ namespace NeeView.EnhanceFilters
         /// </summary>
         public static List<FilterLayer> SelectLayers(int sourceWidth, int sourceHeight, int targetWidth, int targetHeight, IEnumerable<FilterLayer> layers)
         {
-            var selected = new List<FilterLayer>();
+            return EvaluateLayers(sourceWidth, sourceHeight, targetWidth, targetHeight, layers).Where(e => e.Runs).Select(e => e.Layer).ToList();
+        }
+
+        /// <summary>
+        /// For every layer, in order: whether <see cref="Run"/> would execute it, and the size of its INPUT
+        /// (the size after the layers before it that run). Needs only the sizes.
+        /// </summary>
+        public static List<FilterLayerEvaluation> EvaluateLayers(int sourceWidth, int sourceHeight, int targetWidth, int targetHeight, IEnumerable<FilterLayer> layers)
+        {
+            var result = new List<FilterLayerEvaluation>();
             int width = sourceWidth, height = sourceHeight;
             foreach (var layer in layers)
             {
                 var effect = layer.Effect;
                 var vars = CreateVariables(effect, width, height, targetWidth, targetHeight, sourceWidth, sourceHeight);
-                if (effect.When is not null && !effect.When.EvaluateBool(vars)) continue;
+                var runs = effect.When is null || effect.When.EvaluateBool(vars);
+                result.Add(new FilterLayerEvaluation(layer, runs, width, height));
+                if (!runs) continue;
 
-                selected.Add(layer);
                 // Same rule as RunCore: the size changes only when a non-deferred pass writes OUTPUT.
                 if (effect.Passes.Any(e => !e.Deferred && e.Outputs.Contains(FilterEffect.OutputName)))
                 {
@@ -225,7 +235,7 @@ namespace NeeView.EnhanceFilters
                     height = (int)vars["OUTPUT_HEIGHT"];
                 }
             }
-            return selected;
+            return result;
         }
 
         /// <summary>

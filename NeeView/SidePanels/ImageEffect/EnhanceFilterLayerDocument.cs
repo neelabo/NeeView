@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace NeeView
 {
@@ -19,6 +20,9 @@ namespace NeeView
         private readonly ImageEnhanceFilterConfig _config;
         private readonly EnhanceFilterLayer _layer;
         private readonly DisposableCollection _disposables = new();
+        private static readonly TimeSpan StatusUpdateInterval = TimeSpan.FromMilliseconds(200);
+
+        private readonly DispatcherTimer _statusTimer;
         private FilterEffect? _parameterSource;
         private bool _disposedValue;
 
@@ -47,6 +51,27 @@ namespace NeeView
             // A filter failed to compile while a page was made.
             _disposables.Add(EnhanceFilterService.Current.SubscribeCompileErrorsChanged(
                 (s, e) => AppDispatcher.BeginInvoke(Update)));
+
+            // The status follows the main page, the compilation and the settings of every layer
+            // (the scale of a previous layer changes the input size of this one).
+            _statusTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = StatusUpdateInterval };
+            _statusTimer.Tick += StatusTimer_Tick;
+
+            _disposables.Add(EnhanceFilterViewState.Current.SubscribeChanged(
+                (s, e) => RequestStatusUpdate()));
+
+            // Very frequent while compiling: coalesced by the timer.
+            _disposables.Add(EnhanceFilterService.Current.SubscribeCompileStateChanged(
+                (s, e) => AppDispatcher.BeginInvoke(RequestStatusUpdate)));
+
+            _disposables.Add(EnhanceFilterService.Current.SubscribeCompileCompleted(
+                (s, e) => AppDispatcher.BeginInvoke(UpdateStatus)));
+
+            _disposables.Add(_config.SubscribePropertyChanged(nameof(ImageEnhanceFilterConfig.Layers),
+                (s, e) => RequestStatusUpdate()));
+
+            _disposables.Add(_config.SubscribePropertyChanged(nameof(ImageEnhanceFilterConfig.IsEnabled),
+                (s, e) => RequestStatusUpdate()));
 
             UpdateCanExecute();
             Update();
@@ -82,10 +107,16 @@ namespace NeeView
         public partial string? StatusMessage { get; private set; }
 
         /// <summary>
-        /// Error of the filter file, or null
+        /// Details of the status (tooltip): the error of the filter file or the condition of the filter, or null
         /// </summary>
         [ObservableProperty]
         public partial string? StatusDetail { get; private set; }
+
+        /// <summary>
+        /// Kind of the status message, to choose its color
+        /// </summary>
+        [ObservableProperty]
+        public partial EnhanceFilterStatusKind StatusKind { get; private set; }
 
         [ObservableProperty]
         public partial List<EnhanceFilterParameterItem> Parameters { get; private set; } = new();
@@ -109,6 +140,8 @@ namespace NeeView
             {
                 if (disposing)
                 {
+                    _statusTimer.Stop();
+                    _statusTimer.Tick -= StatusTimer_Tick;
                     _disposables.Dispose();
                 }
 
@@ -171,27 +204,95 @@ namespace NeeView
 
         private void UpdateFilterState()
         {
-            var service = EnhanceFilterService.Current;
-            var entry = IsFilterEmpty ? null : service.Library.Find(_layer.EffectId);
-            var error = entry is null ? null : service.GetError(entry);
+            var entry = IsFilterEmpty ? null : EnhanceFilterService.Current.Library.Find(_layer.EffectId);
 
-            if (!IsFilterEmpty && entry is null)
-            {
-                StatusMessage = TextResources.GetFormatString("Effect.EnhanceFilter.NotFound", _layer.EffectId);
-                StatusDetail = null;
-            }
-            else if (error is not null)
-            {
-                StatusMessage = TextResources.GetString("Effect.EnhanceFilter.Error");
-                StatusDetail = error;
-            }
-            else
-            {
-                StatusMessage = null;
-                StatusDetail = null;
-            }
-
+            UpdateStatus();
             UpdateParameters(entry?.Effect);
+        }
+
+        /// <summary>
+        /// Requests <see cref="UpdateStatus"/>, at most once per <see cref="StatusUpdateInterval"/>. UI thread only.
+        /// </summary>
+        private void RequestStatusUpdate()
+        {
+            if (_disposedValue) return;
+            if (_statusTimer.IsEnabled) return;
+
+            _statusTimer.Start();
+        }
+
+        private void StatusTimer_Tick(object? sender, EventArgs e)
+        {
+            _statusTimer.Stop();
+            UpdateStatus();
+        }
+
+        /// <summary>
+        /// Updates the status message from what this layer does on the main page. Does not touch the menu or the parameters.
+        /// </summary>
+        private void UpdateStatus()
+        {
+            if (_disposedValue) return;
+
+            var state = EnhanceFilterViewState.Current.GetLayerStates(_config)
+                .FirstOrDefault(e => ReferenceEquals(e.Layer, _layer));
+
+            switch (state?.Status)
+            {
+                case EnhanceFilterLayerStatus.NotFound:
+                    SetStatus(EnhanceFilterStatusKind.Alert, TextResources.GetFormatString("Effect.EnhanceFilter.NotFound", _layer.EffectId), null);
+                    break;
+
+                case EnhanceFilterLayerStatus.Error:
+                    SetStatus(EnhanceFilterStatusKind.Alert, TextResources.GetString("Effect.EnhanceFilter.Error"), state.Error);
+                    break;
+
+                case EnhanceFilterLayerStatus.Compiling:
+                    var message = state.PassCount > 0
+                        ? string.Format(CultureInfo.InvariantCulture, TextResources.GetString("Effect.EnhanceFilter.Status.CompilingProgress"), state.CompiledPassCount, state.PassCount)
+                        : TextResources.GetString("Effect.EnhanceFilter.Status.Compiling");
+                    SetStatus(EnhanceFilterStatusKind.Info, message, state.Runs == false ? CreateConditionText(state) : null);
+                    break;
+
+                case EnhanceFilterLayerStatus.TooLarge:
+                    SetStatus(EnhanceFilterStatusKind.Info, TextResources.GetString("Effect.EnhanceFilter.Status.TooLarge"), null);
+                    break;
+
+                case EnhanceFilterLayerStatus.Skipped:
+                    SetStatus(EnhanceFilterStatusKind.Info, TextResources.GetString("Effect.EnhanceFilter.Status.Skipped"), CreateConditionText(state));
+                    break;
+
+                case EnhanceFilterLayerStatus.Waiting:
+                    SetStatus(EnhanceFilterStatusKind.Info, TextResources.GetString("Effect.EnhanceFilter.Status.Waiting"), state.Condition is null ? null : CreateConditionText(state));
+                    break;
+
+                case EnhanceFilterLayerStatus.Processing:
+                    SetStatus(EnhanceFilterStatusKind.Info, TextResources.GetString("Effect.EnhanceFilter.Status.Processing"), state.Condition is null ? null : CreateConditionText(state));
+                    break;
+
+                case EnhanceFilterLayerStatus.Applied:
+                    SetStatus(EnhanceFilterStatusKind.Applied, TextResources.GetString("Effect.EnhanceFilter.Status.Applied"), state.Condition is null ? null : CreateConditionText(state));
+                    break;
+
+                default:
+                    SetStatus(EnhanceFilterStatusKind.None, null, null);
+                    break;
+            }
+        }
+
+        private void SetStatus(EnhanceFilterStatusKind kind, string? message, string? detail)
+        {
+            StatusKind = kind;
+            StatusMessage = message;
+            StatusDetail = detail;
+        }
+
+        private static string CreateConditionText(EnhanceFilterLayerState state)
+        {
+            var scale = Math.Min(state.TargetWidth / (double)state.InputWidth, state.TargetHeight / (double)state.InputHeight);
+            return string.Format(CultureInfo.InvariantCulture, TextResources.GetString("Effect.EnhanceFilter.Status.Condition"),
+                state.Condition, state.InputWidth, state.InputHeight, state.TargetWidth, state.TargetHeight,
+                scale.ToString("0.##", CultureInfo.InvariantCulture));
         }
 
         private void UpdateParameters(FilterEffect? effect)
@@ -216,6 +317,24 @@ namespace NeeView
                 parameter.Update();
             }
         }
+    }
+
+
+    /// <summary>
+    /// Kind of the status message of a layer
+    /// </summary>
+    public enum EnhanceFilterStatusKind
+    {
+        None,
+
+        /// <summary>The filter cannot be used (accent color)</summary>
+        Alert,
+
+        /// <summary>The filter does not run yet or here (gray)</summary>
+        Info,
+
+        /// <summary>The filter runs on the page (normal color)</summary>
+        Applied,
     }
 
 

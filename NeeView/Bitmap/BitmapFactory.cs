@@ -92,10 +92,11 @@ namespace NeeView
         {
             Debug.Assert(setting.ImageEnhanceFilter is not null);
 
-            FilterImage? bitmap;
+            var service = EnhanceFilterService.Current;
+            EnhanceFilterResult? result;
             try
             {
-                bitmap = EnhanceFilterService.Current.TryRun(stream, info, size, setting.ImageEnhanceFilter, token);
+                result = service.TryRun(stream, info, size, setting.ImageEnhanceFilter, token);
             }
             catch (OperationCanceledException)
             {
@@ -112,7 +113,7 @@ namespace NeeView
                 return null;
             }
 
-            if (bitmap is null)
+            if (result is null)
             {
                 return null;
             }
@@ -120,12 +121,15 @@ namespace NeeView
             // The filters may stop short of or overshoot the target (e.g. x2 steps). With the resize
             // filter, fit it exactly with MagicScaler (from the pixels: no image file in between);
             // otherwise the view scales it like any image.
+            var bitmap = result.Image;
             var (targetWidth, targetHeight) = EnhanceFilterService.GetTargetSize(size, bitmap.Width, bitmap.Height);
-            if (setting.Mode == BitmapCreateMode.HighQuality && (bitmap.Width != targetWidth || bitmap.Height != targetHeight))
-            {
-                return _magicScaler.Create(new BgraPixelSource(bitmap.Pixels, bitmap.Width, bitmap.Height, bitmap.Stride), size, setting.ProcessImageSettings);
-            }
-            return EnhanceFilterService.ToBitmapSource(bitmap);
+            var output = setting.Mode == BitmapCreateMode.HighQuality && (bitmap.Width != targetWidth || bitmap.Height != targetHeight)
+                ? _magicScaler.Create(new BgraPixelSource(bitmap.Pixels, bitmap.Width, bitmap.Height, bitmap.Stride), size, setting.ProcessImageSettings)
+                : EnhanceFilterService.ToBitmapSource(bitmap);
+
+            // So that the effect panel can tell which filters the picture on screen was made with.
+            service.SetAppliedEffects(output, result.Effects);
+            return output;
         }
 
         /// <summary>

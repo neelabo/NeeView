@@ -98,6 +98,9 @@ namespace NeeView
             MainViewComponent.Initialize();
             _viewComponent = MainViewComponent.Current;
 
+            // Enhance filter notices (also starts compiling the filters in the background)
+            EnhanceFilterNotifier.Initialize();
+
             // ViewComponent Mouse/TouchCommand
             RoutedCommandTable.Current.AddMouseInput(_viewComponent.MouseInput);
             RoutedCommandTable.Current.AddTouchInput(_viewComponent.TouchInput);

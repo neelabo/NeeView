@@ -210,8 +210,20 @@
                                     </DockPanel>
 
                                     <TextBlock Text="{Binding StatusMessage}" ToolTip="{Binding StatusDetail}" Margin="22,-5,0,5" TextWrapping="Wrap"
-                                               Foreground="{DynamicResource Control.Accent}"
-                                               Visibility="{Binding StatusMessage, Converter={StaticResource StringNullOrWhiteSpaceToVisibilityConverter}}" />
+                                               Visibility="{Binding StatusMessage, Converter={StaticResource StringNullOrWhiteSpaceToVisibilityConverter}}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Alert">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Control.Accent}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Info">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Control.GrayText}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
 
                                     <ItemsControl ItemsSource="{Binding Parameters}" Margin="22,0,0,0" IsTabStop="False"
                                                   Visibility="{Binding IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">

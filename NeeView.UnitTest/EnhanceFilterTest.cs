@@ -298,6 +298,10 @@ namespace NeeView.UnitTest
             Assert.NotEqual(version, service.Version);
             var bitmap = service.TryCreate(new MemoryStream(png), null, Size.Empty, config, CancellationToken.None);
             Assert.NotNull(bitmap);
+
+            // The picture remembers the filters it was made with (the effect panel reads them).
+            Assert.Equal([service.Library.Find(Invert)!.Effect!], service.GetAppliedEffects(bitmap));
+            Assert.Empty(service.GetAppliedEffects(new object()));
         }
 
         [Fact]
@@ -320,6 +324,49 @@ namespace NeeView.UnitTest
             Assert.NotNull(service.TryCreate(new MemoryStream(CreateTestPng(64, 64)), null, Size.Empty, config, CancellationToken.None));
             Assert.Equal(version, service.Version);
             lock (completed) Assert.Equal([(false, false)], completed);
+        }
+
+        [Fact]
+        public async Task LayerStatesFollowCompileAndConditionsTest()
+        {
+            using var service = new EnhanceFilterService(() => _folder, null, () => 4_000_000);
+            var config = CreateConfig(Invert, Upscale, "NoSuch/Filter", Shrink);
+            config.Layers[3].IsEnabled = false;
+            var source = new Size(100, 100);
+
+            EnhanceFilterLayerStatus[] Statuses(EnhanceFilterService s, Size size, Size sourceSize) =>
+                s.GetLayerStates(config, size, sourceSize).Select(e => e.Status).ToArray();
+
+            // Not compiled (and the filter files not read) yet.
+            Assert.Equal([EnhanceFilterLayerStatus.Compiling, EnhanceFilterLayerStatus.Compiling, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(service, new Size(50, 50), source));
+
+            await service.RequestCompile(config);
+            Assert.Equal([EnhanceFilterLayerStatus.Applied, EnhanceFilterLayerStatus.Skipped, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(service, new Size(50, 50), source));
+            Assert.Equal([EnhanceFilterLayerStatus.Applied, EnhanceFilterLayerStatus.Applied, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(service, new Size(200, 200), source));
+            Assert.Equal([EnhanceFilterLayerStatus.Ready, EnhanceFilterLayerStatus.Ready, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(service, Size.Empty, Size.Empty));
+
+            // As the picture on screen was made: a picture made without a filter does not show it as applied.
+            // Everything is compiled: the page is being made again (e.g. a layer was just turned on).
+            var invert = service.Library.Find(Invert)!.Effect!;
+            Assert.Equal([EnhanceFilterLayerStatus.Processing, EnhanceFilterLayerStatus.Processing, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None],
+                service.GetLayerStates(config, new Size(200, 200), source, []).Select(e => e.Status));
+            Assert.Equal([EnhanceFilterLayerStatus.Applied, EnhanceFilterLayerStatus.Processing, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None],
+                service.GetLayerStates(config, new Size(200, 200), source, [invert]).Select(e => e.Status));
+
+            // Another filter of the chain is not compiled yet (here: not even started): the page waits for it.
+            using var partly = new EnhanceFilterService(() => _folder, null, () => 4_000_000);
+            await partly.RequestCompile(CreateConfig(Invert));
+            Assert.Equal([EnhanceFilterLayerStatus.Waiting, EnhanceFilterLayerStatus.Compiling, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None],
+                partly.GetLayerStates(config, new Size(200, 200), source, []).Select(e => e.Status));
+
+            // The condition and the sizes it was evaluated with, for the effect panel.
+            var skipped = service.GetLayerStates(config, new Size(50, 50), source)[1];
+            Assert.Equal("TARGET_WIDTH > INPUT_WIDTH * 1.2 && TARGET_HEIGHT > INPUT_HEIGHT * 1.2", skipped.Condition);
+            Assert.Equal((100, 50), (skipped.InputWidth, skipped.TargetWidth));
+
+            using var limited = new EnhanceFilterService(() => _folder, null, () => 9_999);
+            await limited.RequestCompile(config);
+            Assert.Equal([EnhanceFilterLayerStatus.TooLarge, EnhanceFilterLayerStatus.TooLarge, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(limited, new Size(200, 200), source));
         }
 
         [Fact]

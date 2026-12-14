@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 
 namespace NeeView
 {
@@ -193,6 +194,110 @@ namespace NeeView
                 if (_pending.ContainsKey(effect)) return false;
             }
             return _compiler.FindCompilation(effect)?.IsCompletedSuccessfully == true;
+        }
+
+        /// <summary>
+        /// What each layer of the settings does on a page, in the order of the layers. Does not read filter
+        /// files (cheap enough for the UI thread): a filter not read yet is reported as compiling.
+        /// </summary>
+        /// <param name="size">The requested picture size of the page (a zero width or height keeps the aspect ratio; empty = the source size), or empty with an empty <paramref name="sourceSize"/> when there is no page</param>
+        /// <param name="sourceSize">The image size, with the EXIF orientation applied, or empty when there is no page</param>
+        /// <param name="appliedEffects">The filters the picture on screen was made with (<see cref="GetAppliedEffects"/>),
+        /// or null to tell what a picture made now would get: a page gets its filters only when all of them are ready.</param>
+        public IReadOnlyList<EnhanceFilterLayerState> GetLayerStates(ImageEnhanceFilterConfig config, Size size, Size sourceSize, IReadOnlyList<FilterEffect>? appliedEffects = null)
+        {
+            var states = new EnhanceFilterLayerState[config.Layers.Count];
+            var usable = new List<(int Index, FilterLayer Layer)>();
+
+            for (int i = 0; i < config.Layers.Count; i++)
+            {
+                var layer = config.Layers[i];
+                if (!config.IsEnabled || !layer.IsEnabled || string.IsNullOrEmpty(layer.EffectId))
+                {
+                    states[i] = new EnhanceFilterLayerState(layer, EnhanceFilterLayerStatus.None);
+                    continue;
+                }
+
+                var entry = _library.Find(layer.EffectId);
+                if (entry is null)
+                {
+                    states[i] = new EnhanceFilterLayerState(layer, EnhanceFilterLayerStatus.NotFound);
+                    continue;
+                }
+                if (!entry.IsLoaded)
+                {
+                    states[i] = entry.Error is not null
+                        ? new EnhanceFilterLayerState(layer, EnhanceFilterLayerStatus.Error) { Error = entry.Error }
+                        : new EnhanceFilterLayerState(layer, EnhanceFilterLayerStatus.Compiling);
+                    continue;
+                }
+
+                var effect = entry.Effect;
+                var error = GetError(entry);
+                if (effect is null || error is not null)
+                {
+                    states[i] = new EnhanceFilterLayerState(layer, EnhanceFilterLayerStatus.Error) { Error = error ?? entry.Error };
+                    continue;
+                }
+
+                var compile = GetCompileState(effect);
+                states[i] = compile.Status == EnhanceFilterCompileStatus.Compiled
+                    ? new EnhanceFilterLayerState(layer, EnhanceFilterLayerStatus.Ready) { PassCount = compile.PassCount }
+                    : new EnhanceFilterLayerState(layer, EnhanceFilterLayerStatus.Compiling) { CompiledPassCount = compile.CompiledPassCount, PassCount = compile.PassCount };
+                usable.Add((i, new FilterLayer(effect, layer.GetParameterDictionary())));
+            }
+
+            // The conditions, as TryRun evaluates them (layers not read yet are left out).
+            var sourceWidth = (int)Math.Round(sourceSize.Width);
+            var sourceHeight = (int)Math.Round(sourceSize.Height);
+            if (usable.Count == 0 || sourceWidth <= 0 || sourceHeight <= 0) return states;
+
+            var tooLarge = (long)sourceWidth * sourceHeight > _maxInputPixels();
+            var (targetWidth, targetHeight) = GetTargetSize(size, sourceWidth, sourceHeight);
+            var evaluations = FilterRunner.EvaluateLayers(sourceWidth, sourceHeight, targetWidth, targetHeight, usable.Select(e => e.Layer));
+
+            // A page gets its filters all at once: while one that runs on it (or may run: not read yet) is not
+            // ready, none is applied.
+            var notRunning = Enumerable.Range(0, usable.Count).Where(k => !evaluations[k].Runs).Select(k => usable[k].Index).ToHashSet();
+            var chainReady = !states.Where((s, i) => s.Status == EnhanceFilterLayerStatus.Compiling && !notRunning.Contains(i)).Any();
+            bool IsApplied(FilterEffect effect) => appliedEffects is null ? chainReady : appliedEffects.Contains(effect);
+
+            // Not on the picture yet: the page waits for compilations when its own filters are not ready, or
+            // when it was made without them in this batch (it is made again when the batch ends, even if its
+            // own filters are ready by now). Otherwise it is being made with them (e.g. a layer was just turned on).
+            bool waitsForCompile;
+            lock (_compileLock)
+            {
+                waitsForCompile = !chainReady || _batchMadePagesWithoutFilters;
+            }
+
+            for (int k = 0; k < usable.Count; k++)
+            {
+                var index = usable[k].Index;
+                var evaluation = evaluations[k];
+                var state = states[index] with
+                {
+                    Runs = !tooLarge && evaluation.Runs,
+                    Condition = evaluation.Layer.Effect.When?.Text,
+                    InputWidth = evaluation.InputWidth,
+                    InputHeight = evaluation.InputHeight,
+                    TargetWidth = targetWidth,
+                    TargetHeight = targetHeight,
+                };
+                if (state.Status == EnhanceFilterLayerStatus.Ready)
+                {
+                    state = state with
+                    {
+                        Status = tooLarge ? EnhanceFilterLayerStatus.TooLarge
+                            : !evaluation.Runs ? EnhanceFilterLayerStatus.Skipped
+                            : IsApplied(evaluation.Layer.Effect) ? EnhanceFilterLayerStatus.Applied
+                            : waitsForCompile ? EnhanceFilterLayerStatus.Waiting
+                            : EnhanceFilterLayerStatus.Processing
+                    };
+                }
+                states[index] = state;
+            }
+            return states;
         }
 
         /// <summary>

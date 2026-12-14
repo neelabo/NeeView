@@ -27,4 +27,11 @@ namespace NeeView.EnhanceFilters
     /// One layer of a filter chain: an effect and its parameter values (missing values use the defaults).
     /// </summary>
     public sealed record class FilterLayer(FilterEffect Effect, IReadOnlyDictionary<string, double>? Parameters = null);
+
+    /// <summary>
+    /// A layer of a chain evaluated for given sizes (see <see cref="FilterRunner.EvaluateLayers"/>).
+    /// </summary>
+    /// <param name="Runs">The layer's //!WHEN holds (true when it has none).</param>
+    /// <param name="InputWidth">INPUT_WIDTH of the layer: the size after the layers before it that run.</param>
+    public sealed record class FilterLayerEvaluation(FilterLayer Layer, bool Runs, int InputWidth, int InputHeight);
 }

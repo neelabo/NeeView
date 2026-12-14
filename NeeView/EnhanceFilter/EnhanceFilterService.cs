@@ -62,6 +62,7 @@ namespace NeeView
         private readonly FilterLibrary _library;
         private readonly Lazy<FilterWorker> _worker;
         private readonly ConditionalWeakTable<FilterEffect, string> _compileErrors = new();
+        private readonly ConditionalWeakTable<object, IReadOnlyList<FilterEffect>> _appliedEffects = new();
         private int _version;
         private bool _disposed;
 
@@ -217,15 +218,20 @@ namespace NeeView
         /// filters do not apply (no layer runs at this size, image too large, no usable layer).</returns>
         public BitmapSource? TryCreate(Stream stream, BitmapInfo? info, Size size, ImageEnhanceFilterConfig config, CancellationToken token)
         {
-            var output = TryRun(stream, info, size, config, token);
-            return output is null ? null : ToBitmapSource(output);
+            var result = TryRun(stream, info, size, config, token);
+            if (result is null) return null;
+
+            var bitmap = ToBitmapSource(result.Image);
+            SetAppliedEffects(bitmap, result.Effects);
+            return bitmap;
         }
 
         /// <summary>
         /// Same as <see cref="TryCreate"/>, but returns the result as BGRA pixels, so that a caller that
-        /// resizes it further does not need a bitmap of the full result first.
+        /// resizes it further does not need a bitmap of the full result first. The caller records the
+        /// filters of the picture it makes from it with <see cref="SetAppliedEffects"/>.
         /// </summary>
-        public FilterImage? TryRun(Stream stream, BitmapInfo? info, Size size, ImageEnhanceFilterConfig config, CancellationToken token)
+        public EnhanceFilterResult? TryRun(Stream stream, BitmapInfo? info, Size size, ImageEnhanceFilterConfig config, CancellationToken token)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!config.IsActive) return null;
@@ -245,7 +251,24 @@ namespace NeeView
             var selected = SelectReadyLayers(config, size, source.PixelWidth, source.PixelHeight, token);
             if (selected is null) return null;
 
-            return _worker.Value.Run(ToImage(source), targetWidth, targetHeight, selected, !EnhanceFilterPriority.IsPrefetch, token);
+            var image = _worker.Value.Run(ToImage(source), targetWidth, targetHeight, selected, !EnhanceFilterPriority.IsPrefetch, token);
+            return image is null ? null : new EnhanceFilterResult(image, selected.Select(e => e.Effect).ToList());
+        }
+
+        /// <summary>
+        /// Records the filters a picture was made with.
+        /// </summary>
+        public void SetAppliedEffects(object picture, IReadOnlyList<FilterEffect> effects)
+        {
+            _appliedEffects.AddOrUpdate(picture, effects);
+        }
+
+        /// <summary>
+        /// The filters a picture was made with (see <see cref="SetAppliedEffects"/>): empty for a picture made without them.
+        /// </summary>
+        public IReadOnlyList<FilterEffect> GetAppliedEffects(object? picture)
+        {
+            return picture is not null && _appliedEffects.TryGetValue(picture, out var effects) ? effects : [];
         }
 
         /// <summary>
