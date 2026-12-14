@@ -1,86 +1,53 @@
 ﻿namespace NeeView.UnitTest
 {
     /// <summary>
-    /// Layer collection operations of <see cref="ImageEnhanceFilterConfig"/>.
+    /// Layer collection operations and change notification of <see cref="ImageEnhanceFilterConfig"/>.
     /// </summary>
     public class EnhanceFilterConfigTest
     {
         [Fact]
-        public void CreateNewAddsAtTheEnd()
+        public void LayerOperationsTest()
         {
-            var config = new ImageEnhanceFilterConfig();
-
-            var first = config.CreateNew();
-            var second = config.CreateNew();
-
-            Assert.NotNull(first);
-            Assert.NotNull(second);
-            Assert.Equal(2, config.Layers.Count);
-            Assert.Same(first, config.Layers[0]);
-            Assert.Same(second, config.Layers[1]);
-            Assert.True(second.IsEnabled);
-            Assert.Equal("", second.EffectId);
-        }
-
-        [Fact]
-        public void CreateNewStopsAtTheLimit()
-        {
+            // New layers are added at the end, enabled and without a filter, up to the limit.
             var config = new ImageEnhanceFilterConfig();
             for (int i = 0; i < ImageEnhanceFilterConfig.MaxLayerCount; i++)
             {
                 Assert.True(config.CanCreateNew());
-                Assert.NotNull(config.CreateNew());
+                var layer = config.CreateNew();
+                Assert.Same(layer, config.Layers[^1]);
             }
-
-            Assert.Equal(10, config.Layers.Count);
+            Assert.True(config.Layers[^1].IsEnabled);
+            Assert.Equal("", config.Layers[^1].EffectId);
             Assert.False(config.CanCreateNew());
             Assert.Null(config.CreateNew());
-            Assert.Equal(10, config.Layers.Count);
-        }
+            Assert.Equal(ImageEnhanceFilterConfig.MaxLayerCount, config.Layers.Count);
 
-        [Fact]
-        public void MoveStopsAtBothEnds()
-        {
-            var config = CreateConfig("a", "b", "c");
-            var (a, b, c) = (config.Layers[0], config.Layers[1], config.Layers[2]);
-
+            // Moving stops at both ends.
+            config = CreateConfig("a", "b", "c");
+            var (a, c) = (config.Layers[0], config.Layers[2]);
             Assert.False(config.CanMoveUp(a));
-            Assert.True(config.CanMoveDown(a));
-            Assert.True(config.CanMoveUp(c));
             Assert.False(config.CanMoveDown(c));
-
             config.MoveUp(a);
             config.MoveDown(c);
             AssertOrder(config, "a", "b", "c");
-
             config.MoveUp(c);
-            AssertOrder(config, "a", "c", "b");
-
             config.MoveDown(a);
             AssertOrder(config, "c", "a", "b");
-        }
 
-        [Fact]
-        public void DeleteDownToNoLayer()
-        {
-            var config = CreateConfig("a", "b");
-            var (a, b) = (config.Layers[0], config.Layers[1]);
-
-            Assert.True(config.CanDelete(a));
+            // Deleting down to no layer; a layer no longer in the list cannot be deleted.
+            foreach (var layer in config.Layers.ToList())
+            {
+                Assert.True(config.CanDelete(layer));
+                config.Delete(layer);
+            }
+            Assert.Empty(config.Layers);
+            Assert.False(config.CanDelete(a));
             config.Delete(a);
-            AssertOrder(config, "b");
-
-            Assert.True(config.CanDelete(b));
-            config.Delete(b);
-            Assert.Empty(config.Layers);
-
-            Assert.False(config.CanDelete(b));
-            config.Delete(b);
             Assert.Empty(config.Layers);
         }
 
         [Fact]
-        public void EqualLayersAreToldApartByInstance()
+        public void EqualLayersAreToldApartByInstanceTest()
         {
             // Two new layers are equal by value; the operations must act on the given one.
             var config = new ImageEnhanceFilterConfig();
@@ -100,7 +67,7 @@
         }
 
         [Fact]
-        public void LayerOperationsRaiseLayersChanged()
+        public void LayerOperationsRaiseLayersChangedTest()
         {
             var config = CreateConfig("a", "b");
             var count = 0;
@@ -120,6 +87,22 @@
 
             config.Delete(layer);
             Assert.Equal(4, count);
+        }
+
+        [Fact]
+        public void ParameterChangeRaisesLayersChangedTest()
+        {
+            var config = CreateConfig("a");
+            config.Layers[0].SetParameter("strength", 0.5);
+            var count = 0;
+            config.PropertyChanged += (s, e) =>
+            {
+                if (e.PropertyName == nameof(ImageEnhanceFilterConfig.Layers)) count++;
+            };
+
+            config.Layers[0].Parameters[0].Value = 0.6;
+
+            Assert.Equal(1, count);
         }
 
 

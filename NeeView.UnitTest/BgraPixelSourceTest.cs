@@ -12,7 +12,7 @@ namespace NeeView.UnitTest
     public class BgraPixelSourceTest
     {
         [Fact]
-        public void SameAsResizingThroughAnImageFile()
+        public void SameAsResizingThroughAnImageFileTest()
         {
             // The result must match resizing the same bitmap read from an image file (an uncompressed TIFF).
             var source = CreateBitmap(97, 61);
@@ -37,7 +37,7 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void PartialCopy()
+        public void PartialCopyTest()
         {
             var pixels = Enumerable.Range(0, 4 * 3 * 4).Select(i => (byte)i).ToArray();
             var source = new BgraPixelSource(pixels, 4, 3, 16);

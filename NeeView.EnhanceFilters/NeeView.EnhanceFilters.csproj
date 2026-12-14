@@ -17,4 +17,10 @@
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
   </ItemGroup>
 
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>NeeView.UnitTest</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
 </Project>

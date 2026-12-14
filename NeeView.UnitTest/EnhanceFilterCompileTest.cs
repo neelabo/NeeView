@@ -41,7 +41,7 @@ namespace NeeView.UnitTest
 
 
         [Fact]
-        public void NonAsciiTextCompiles()
+        public void NonAsciiTextCompilesTest()
         {
             // In UTF-8 this source has more bytes than characters: all of it must reach the compiler.
             CompileAll(Header + PsPass + """
@@ -51,9 +51,16 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void PredefinedMacrosHaveThePassValues()
+        public void PredefinedDefinitionsTest()
         {
-            CompileAll(Header + """
+            // A compute pass with the FP16 capability: the pass values, MP_FP16 and the one-component types.
+            CompileAll(Header.Replace("//!VERSION 1", "//!VERSION 1\n//!CAPABILITY FP16") + """
+                //!COMMON
+                #ifndef MP_FP16
+                #error MP_FP16 missing
+                #endif
+                MF1 Scale(MF1 x) { MF1x1 m = { 2.0 }; return mul(x, m); }
+
                 //!PASS 1
                 //!IN INPUT
                 //!OUT OUTPUT
@@ -68,63 +75,20 @@ namespace NeeView.UnitTest
                 {
                     uint2 gxy = blockStart + Rmp8x8(threadId.x);
                     if (gxy.x >= GetOutputSize().x || gxy.y >= GetOutputSize().y) return;
-                    OUTPUT[gxy] = INPUT[gxy];
-                }
-
-                """);
-        }
-
-        [Fact]
-        public void BlockMacrosOnlyInComputePasses()
-        {
-            CompileAll(Header + """
-                //!COMMON
-                #ifdef MP_BLOCK_WIDTH
-                #error MP_BLOCK_WIDTH is for compute passes only
-                #endif
-
-                """ + PsPass);
-        }
-
-        [Fact]
-        public void Fp16MacroFollowsCapability()
-        {
-            CompileAll(Header.Replace("//!VERSION 1", "//!VERSION 1\n//!CAPABILITY FP16") + """
-                //!COMMON
-                #ifndef MP_FP16
-                #error MP_FP16 missing
-                #endif
-
-                """ + PsPass);
-
-            CompileAll(Header + """
-                //!COMMON
-                #ifdef MP_FP16
-                #error MP_FP16 without the capability
-                #endif
-
-                """ + PsPass);
-        }
-
-        [Fact]
-        public void OneComponentTypesExist()
-        {
-            CompileAll(Header + """
-                //!COMMON
-                MF1 Scale(MF1 x) { MF1x1 m = { 2.0 }; return mul(x, m); }
-
-                //!PASS 1
-                //!STYLE PS
-                //!IN INPUT
-                //!OUT OUTPUT
-
-                float4 Pass1(float2 pos)
-                {
                     MF4x1 column = { 1, 2, 3, 4 };
-                    return INPUT.SampleLevel(sam, pos, 0) * Scale(column[0].x);
+                    OUTPUT[gxy] = INPUT[gxy] * Scale(column[0].x);
                 }
 
                 """);
+
+            // A pixel shader pass without the capability: neither the block macros nor MP_FP16.
+            CompileAll(Header + """
+                //!COMMON
+                #if defined(MP_BLOCK_WIDTH) || defined(MP_FP16)
+                #error a macro that does not belong to this pass
+                #endif
+
+                """ + PsPass);
         }
 
 

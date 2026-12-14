@@ -8,23 +8,23 @@ namespace NeeView.UnitTest
     public class EnhanceFilterMenuTest
     {
         [Fact]
-        public void FoldersFirstThenFilesSortedByName()
+        public void FoldersFirstThenFilesSortedByNameTest()
         {
-            var menu = Build(null, "Lanczos", "Extra/Filter-8x32", "Anime4K/Anime4K_Upscale_CNN_x2_M", "Bicubic", "Anime4K/Anime4K_Clamp_Highlights", "Extra/Filter-4x16");
+            var menu = Build(null, "Lanczos", "Extra/Filter-8x32", "Demo/Upscale_x2", "Bicubic", "Demo/Denoise", "Extra/Filter-4x16");
 
-            Assert.Equal(new[] { "Anime4K", "Extra", "Bicubic", "Lanczos" }, menu.Select(e => e.Name));
+            Assert.Equal(new[] { "Demo", "Extra", "Bicubic", "Lanczos" }, menu.Select(e => e.Name));
             Assert.True(menu[0].IsFolder);
             Assert.True(menu[1].IsFolder);
             Assert.False(menu[2].IsFolder);
             Assert.Null(menu[0].Id);
             Assert.Equal("Bicubic", menu[2].Id);
 
-            Assert.Equal(new[] { "Anime4K_Clamp_Highlights", "Anime4K_Upscale_CNN_x2_M" }, menu[0].Children!.Select(e => e.Name));
+            Assert.Equal(new[] { "Denoise", "Upscale_x2" }, menu[0].Children!.Select(e => e.Name));
             Assert.Equal(new[] { "Extra/Filter-4x16", "Extra/Filter-8x32" }, menu[1].Children!.Select(e => e.Id));
         }
 
         [Fact]
-        public void NestedFoldersAndCaseInsensitiveGrouping()
+        public void NestedFoldersAndCaseInsensitiveGroupingTest()
         {
             var menu = Build(null, "Group/Sub/Filter_A", "Group/Filter_C", "group/Filter_B");
 
@@ -36,10 +36,10 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void SelectedFilterIsCheckedAndCommandSelects()
+        public void SelectedFilterIsCheckedAndCommandSelectsTest()
         {
             string? selected = null;
-            var menu = EnhanceFilterMenuNode.Build(Items("Anime4K/Anime4K_Upscale_CNN_x2_M", "Bicubic"), "anime4k/anime4k_upscale_cnn_x2_m",
+            var menu = EnhanceFilterMenuNode.Build(Items("Demo/Upscale_x2", "Bicubic"), "demo/upscale_x2",
                 id => selected = id, StringComparer.OrdinalIgnoreCase);
 
             var upscale = menu[0].Children![0];

@@ -45,7 +45,7 @@ namespace NeeView.EnhanceFilters
             Description = header.Description;
         }
 
-        /// <summary>Path relative to its folder, without extension, with '/' separators (e.g. "Anime4K/Anime4K_Upscale_CNN_x2_M").</summary>
+        /// <summary>Path relative to its folder, without extension, with '/' separators (e.g. "Demo/Upscale_x2").</summary>
         public string Id { get; }
 
         public string Path { get; }

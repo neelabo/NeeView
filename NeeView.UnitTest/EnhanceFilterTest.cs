@@ -10,49 +10,52 @@ namespace NeeView.UnitTest
     /// <summary>
     /// Enhance filter integration: NeeView's adapter (decode, conversion, target size, worker) and
     /// the BitmapFactory branch. Needs a Direct3D 11 device (falls back to WARP without a GPU).
+    /// The filters are small ones written by the test: only their sizes and conditions matter,
+    /// the filters themselves are not under test.
     /// </summary>
     [Collection(nameof(EnhanceFilterTest))]
     public class EnhanceFilterTest : IDisposable
     {
-        private const string UpscaleM = "Anime4K/Anime4K_Upscale_CNN_x2_M";
-        private const string RestoreM = "Anime4K/Anime4K_Restore_CNN_M";
+        // x2, only when upscaling by more than 1.2x.
+        private const string Upscale = "Upscale2x";
+        // Same size, no condition; changes every pixel so that a run can be seen.
+        private const string Invert = "Invert";
+        // To the target size, only when the image is larger than the target.
+        private const string Shrink = "ShrinkToTarget";
 
-        private static readonly string BundledFolder = Path.Combine(AppContext.BaseDirectory, "Libraries", "EnhanceFilters");
+        private static readonly string UpscaleFilter = Filter(
+            "TARGET_WIDTH > INPUT_WIDTH * 1.2 && TARGET_HEIGHT > INPUT_HEIGHT * 1.2",
+            "INPUT_WIDTH * 2", "INPUT_HEIGHT * 2",
+            "return INPUT.SampleLevel(sam, pos, 0);");
+
+        private static readonly string InvertFilter = Filter(
+            null,
+            "INPUT_WIDTH", "INPUT_HEIGHT",
+            "float4 c = INPUT.SampleLevel(sam, pos, 0); return float4(1 - c.rgb, c.a);");
+
+        private static readonly string ShrinkFilter = Filter(
+            "TARGET_WIDTH < INPUT_WIDTH && TARGET_HEIGHT < INPUT_HEIGHT",
+            "TARGET_WIDTH", "TARGET_HEIGHT",
+            "return INPUT.SampleLevel(sam, pos, 0);");
 
         // A valid header, but the pass calls a function that does not exist.
-        private const string BrokenFilter = """
-            //!NEEVIEW EFFECT
-            //!VERSION 1
+        private static readonly string BrokenFilter = Filter(
+            null,
+            "INPUT_WIDTH * 2", "INPUT_HEIGHT * 2",
+            "return undefined_function(pos);");
 
-            //!TEXTURE
-            Texture2D INPUT;
-
-            //!TEXTURE
-            //!WIDTH INPUT_WIDTH * 2
-            //!HEIGHT INPUT_HEIGHT * 2
-            Texture2D OUTPUT;
-
-            //!SAMPLER
-            //!FILTER LINEAR
-            SamplerState sam;
-
-            //!PASS 1
-            //!STYLE PS
-            //!IN INPUT
-            //!OUT OUTPUT
-
-            float4 Pass1(float2 pos)
-            {
-                return undefined_function(pos);
-            }
-            """;
-
+        private readonly string _folder;
         private readonly EnhanceFilterService _service;
 
 
         public EnhanceFilterTest()
         {
-            _service = new EnhanceFilterService(() => [BundledFolder], null, () => 4_000_000);
+            _folder = Directory.CreateTempSubdirectory("NeeView.EnhanceFilterTest.").FullName;
+            File.WriteAllText(Path.Combine(_folder, Upscale + ".hlsl"), UpscaleFilter);
+            File.WriteAllText(Path.Combine(_folder, Invert + ".hlsl"), InvertFilter);
+            File.WriteAllText(Path.Combine(_folder, Shrink + ".hlsl"), ShrinkFilter);
+
+            _service = new EnhanceFilterService(() => [_folder], null, () => 4_000_000);
             EnhanceFilterService.OverrideCurrent(_service);
         }
 
@@ -60,23 +63,16 @@ namespace NeeView.UnitTest
         {
             EnhanceFilterService.OverrideCurrent(null);
             _service.Dispose();
+            Directory.Delete(_folder, true);
             GC.SuppressFinalize(this);
         }
 
 
         [Fact]
-        public void BundledFiltersParse()
-        {
-            var entries = _service.Library.Entries;
-            Assert.Equal(23, entries.Count);
-            Assert.All(entries, e => Assert.True(e.Effect is not null, $"{e.Id}: {e.Error}"));
-        }
-
-        [Fact]
-        public void UpscaleMatchesRunnerOutput()
+        public void UpscaleMatchesRunnerOutputTest()
         {
             var png = CreateTestPng(96, 64);
-            var config = CreateConfig(UpscaleM);
+            var config = CreateConfig(Upscale);
 
             var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(192, 128), config, CancellationToken.None);
 
@@ -85,7 +81,7 @@ namespace NeeView.UnitTest
             Assert.Equal(128, bitmap.PixelHeight);
 
             // Same chain through the library directly: the adapter must not change any pixel.
-            var effect = _service.Library.Find(UpscaleM)!.Effect!;
+            var effect = _service.Library.Find(Upscale)!.Effect!;
             using var device = GpuDevice.Create();
             using var runner = new FilterRunner(device, _service.Compiler);
             var expected = runner.Run(Decode(png), 192, 128, [new FilterLayer(effect)])!;
@@ -93,11 +89,11 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void TexturesAreReusedAcrossRuns()
+        public void TexturesAreReusedAcrossRunsTest()
         {
             // Textures come from a pool: a second run at the same size creates none, so released textures
             // do not pile up from page to page.
-            var effect = _service.Library.Find(UpscaleM)!.Effect!;
+            var effect = _service.Library.Find(Upscale)!.Effect!;
             using var device = GpuDevice.Create();
             using var runner = new FilterRunner(device, _service.Compiler);
             var image = Decode(CreateTestPng(96, 64));
@@ -120,17 +116,11 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void ModeBHighQualityLandsOnTarget()
+        public void ChainLandsOnTargetTest()
         {
-            // 1.5x: Upscale VL (x2), then AutoDownscalePre_x2 shrinks to the target; Upscale M is skipped.
+            // 1.5x: the x2 upscale overshoots, the shrink fits it to the target, and the second upscale is skipped.
             var png = CreateTestPng(80, 60);
-            var config = CreateConfig(
-                "Anime4K/Anime4K_Clamp_Highlights",
-                "Anime4K/Anime4K_Restore_CNN_Soft_VL",
-                "Anime4K/Anime4K_Upscale_CNN_x2_VL",
-                "Anime4K/Anime4K_AutoDownscalePre_x2",
-                "Anime4K/Anime4K_AutoDownscalePre_x4",
-                "Anime4K/Anime4K_Upscale_CNN_x2_M");
+            var config = CreateConfig(Invert, Upscale, Shrink, Upscale);
 
             var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(120, 0), config, CancellationToken.None);
 
@@ -140,22 +130,23 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void UpscaleFilterSkippedWhenNotUpscaling()
+        public void UpscaleFilterSkippedWhenNotUpscalingTest()
         {
-            // Anime4K's upscale filters have //!WHEN target > 1.2x input.
             var png = CreateTestPng(96, 64);
-            var config = CreateConfig(UpscaleM);
+            var config = CreateConfig(Upscale);
             Assert.Null(_service.TryCreate(new MemoryStream(png), null, Size.Empty, config, CancellationToken.None));
             Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(96, 64), config, CancellationToken.None));
             Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(48, 32), config, CancellationToken.None));
+            // 1.1x: the upscale condition (target > 1.2x) is false.
+            Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(105, 70), config, CancellationToken.None));
         }
 
         [Fact]
-        public void FilterWithoutConditionRunsAtAnySize()
+        public void FilterWithoutConditionRunsAtAnySizeTest()
         {
             // No rule of NeeView's own such as "only when upscaling": a filter without //!WHEN always runs.
             var png = CreateTestPng(96, 64);
-            var config = CreateConfig(RestoreM);
+            var config = CreateConfig(Invert);
 
             foreach (var size in new[] { Size.Empty, new Size(96, 64), new Size(48, 32), new Size(192, 128) })
             {
@@ -167,102 +158,75 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void SelectLayersFollowsConditions()
+        public void SelectLayersFollowsConditionsTest()
         {
-            var layers = new[]
-            {
-                "Anime4K/Anime4K_Clamp_Highlights",
-                "Anime4K/Anime4K_Restore_CNN_Soft_VL",
-                "Anime4K/Anime4K_Upscale_CNN_x2_VL",
-                "Anime4K/Anime4K_AutoDownscalePre_x2",
-                "Anime4K/Anime4K_AutoDownscalePre_x4",
-                "Anime4K/Anime4K_Upscale_CNN_x2_M",
-            }.Select(id => new FilterLayer(_service.Library.Find(id)!.Effect!)).ToList();
+            var layers = new[] { Invert, Upscale, Shrink, Upscale }
+                .Select(id => new FilterLayer(_service.Library.Find(id)!.Effect!)).ToList();
 
             string[] Select(int targetWidth, int targetHeight) =>
                 FilterRunner.SelectLayers(100, 100, targetWidth, targetHeight, layers).Select(e => Path.GetFileNameWithoutExtension(e.Effect.Path)).ToArray();
 
-            const string clamp = "Anime4K_Clamp_Highlights", restore = "Anime4K_Restore_CNN_Soft_VL", vl = "Anime4K_Upscale_CNN_x2_VL";
-            const string pre2 = "Anime4K_AutoDownscalePre_x2", pre4 = "Anime4K_AutoDownscalePre_x4", m = "Anime4K_Upscale_CNN_x2_M";
-            Assert.Equal(new[] { clamp, restore }, Select(50, 50));
-            Assert.Equal(new[] { clamp, restore }, Select(100, 100));
-            Assert.Equal(new[] { clamp, restore, vl, pre2 }, Select(150, 150));
-            Assert.Equal(new[] { clamp, restore, vl, pre4, m }, Select(300, 300));
-            Assert.Equal(new[] { clamp, restore, vl, m }, Select(400, 400));
+            Assert.Equal(new[] { Invert, Shrink }, Select(50, 50));
+            Assert.Equal(new[] { Invert }, Select(100, 100));
+            Assert.Equal(new[] { Invert, Upscale, Shrink }, Select(150, 150));
+            // The second upscale sees the size after the first one (200), not the source size (100).
+            Assert.Equal(new[] { Invert, Upscale }, Select(220, 220));
+            Assert.Equal(new[] { Invert, Upscale, Upscale }, Select(300, 300));
         }
 
         [Fact]
-        public void WillRunFollowsConditionsAndPixelLimit()
+        public void WillRunFollowsEnabledAndPixelLimitTest()
         {
+            // The conditions themselves are covered by SelectLayersFollowsConditionsTest.
             var source = new Size(100, 100);
-            Assert.False(_service.WillRun(CreateConfig(UpscaleM), new Size(50, 50), source));
-            Assert.False(_service.WillRun(CreateConfig(UpscaleM), new Size(100, 100), source));
-            Assert.True(_service.WillRun(CreateConfig(UpscaleM), new Size(200, 200), source));
-            Assert.True(_service.WillRun(CreateConfig(UpscaleM, RestoreM), new Size(50, 50), source));
-            Assert.False(_service.WillRun(new ImageEnhanceFilterConfig { IsEnabled = false, Layers = { new EnhanceFilterLayer { EffectId = RestoreM } } }, new Size(50, 50), source));
+            Assert.True(_service.WillRun(CreateConfig(Invert), new Size(50, 50), source));
+            Assert.False(_service.WillRun(new ImageEnhanceFilterConfig { IsEnabled = false, Layers = { new EnhanceFilterLayer { EffectId = Invert } } }, new Size(50, 50), source));
 
-            using var limited = new EnhanceFilterService(() => [BundledFolder], null, () => 9_999);
-            Assert.False(limited.WillRun(CreateConfig(RestoreM), new Size(200, 200), source));
+            using var limited = new EnhanceFilterService(() => [_folder], null, () => 9_999);
+            Assert.False(limited.WillRun(CreateConfig(Invert), new Size(200, 200), source));
         }
 
         [Fact]
-        public void NotAppliedWhenNoLayerRuns()
-        {
-            // 1.1x: Anime4K's upscale condition (target > 1.2x) is false.
-            var png = CreateTestPng(100, 100);
-            var config = CreateConfig(UpscaleM);
-            Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(110, 110), config, CancellationToken.None));
-        }
-
-        [Fact]
-        public void MissingFilterIsSkipped()
+        public void MissingFilterIsSkippedTest()
         {
             var png = CreateTestPng(64, 64);
             Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("NoSuch/Filter"), CancellationToken.None));
 
-            var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("NoSuch/Filter", UpscaleM), CancellationToken.None);
+            var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("NoSuch/Filter", Upscale), CancellationToken.None);
             Assert.NotNull(bitmap);
             Assert.Equal(128, bitmap.PixelWidth);
         }
 
         [Fact]
-        public void CompileErrorIsRememberedUntilRefresh()
+        public void CompileErrorIsRememberedUntilRefreshTest()
         {
-            var folder = Directory.CreateTempSubdirectory("NeeView.EnhanceFilterTest.");
-            try
-            {
-                File.WriteAllText(Path.Combine(folder.FullName, "Broken.hlsl"), BrokenFilter);
-                using var service = new EnhanceFilterService(() => [BundledFolder, folder.FullName], null, () => 4_000_000);
-                var changes = 0;
-                service.CompileErrorsChanged += (s, e) => changes++;
-                var entry = service.Library.Find("Broken")!;
-                Assert.NotNull(entry.Effect);
-                Assert.Null(service.GetError(entry));
+            File.WriteAllText(Path.Combine(_folder, "Broken.hlsl"), BrokenFilter);
+            using var service = new EnhanceFilterService(() => [_folder], null, () => 4_000_000);
+            var changes = 0;
+            service.CompileErrorsChanged += (s, e) => changes++;
+            var entry = service.Library.Find("Broken")!;
+            Assert.NotNull(entry.Effect);
+            Assert.Null(service.GetError(entry));
 
-                // The broken layer is skipped; the other one still runs.
-                var png = CreateTestPng(64, 64);
-                var bitmap = service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("Broken", UpscaleM), CancellationToken.None);
-                Assert.NotNull(bitmap);
-                Assert.Equal(128, bitmap.PixelWidth);
-                Assert.Contains("undefined_function", service.GetError(entry));
-                Assert.Equal(1, changes);
+            // The broken layer is skipped; the other one still runs.
+            var png = CreateTestPng(64, 64);
+            var bitmap = service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("Broken", Upscale), CancellationToken.None);
+            Assert.NotNull(bitmap);
+            Assert.Equal(128, bitmap.PixelWidth);
+            Assert.Contains("undefined_function", service.GetError(entry));
+            Assert.Equal(1, changes);
 
-                // Not compiled again for the next page.
-                Assert.Null(service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("Broken"), CancellationToken.None));
-                Assert.Equal(1, changes);
+            // Not compiled again for the next page.
+            Assert.Null(service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("Broken"), CancellationToken.None));
+            Assert.Equal(1, changes);
 
-                // Refresh forgets the error: the filter is compiled again when it is next run.
-                service.Refresh();
-                Assert.Null(service.GetError(service.Library.Find("Broken")!));
-            }
-            finally
-            {
-                folder.Delete(true);
-            }
+            // Refresh forgets the error: the filter is compiled again when it is next run.
+            service.Refresh();
+            Assert.Null(service.GetError(service.Library.Find("Broken")!));
         }
 
         [Fact]
-        public void BitmapFactoryFitsTargetWithResizeFilter()
+        public void BitmapFactoryFitsTargetWithResizeFilterTest()
         {
             // x2 filter, 1.5x target: MagicScaler fits the filtered image to the target.
             var png = CreateTestPng(80, 60);
@@ -270,7 +234,7 @@ namespace NeeView.UnitTest
             {
                 Mode = BitmapCreateMode.HighQuality,
                 ProcessImageSettings = new ProcessImageSettings(),
-                ImageEnhanceFilter = CreateConfig(UpscaleM),
+                ImageEnhanceFilter = CreateConfig(Upscale),
             };
 
             var bitmap = new BitmapFactory().CreateBitmapSource(new MemoryStream(png), null, new Size(120, 90), setting, CancellationToken.None);
@@ -280,10 +244,10 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void BitmapFactoryWithoutResizeFilter()
+        public void BitmapFactoryWithoutResizeFilterTest()
         {
             var png = CreateTestPng(80, 60);
-            var setting = new BitmapCreateSetting { ImageEnhanceFilter = CreateConfig(UpscaleM) };
+            var setting = new BitmapCreateSetting { ImageEnhanceFilter = CreateConfig(Upscale) };
             var factory = new BitmapFactory();
 
             // Applied: the filtered image is returned as is (the view scales it).
@@ -296,68 +260,58 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void BitmapFactoryAtOwnSize()
+        public void BitmapFactoryAtOwnSizeTest()
         {
-            // Shown at the image's own size (an empty size): the filters still decide by their conditions.
+            // Shown at the image's own size (an empty size): a filter without a condition is still applied.
             var png = CreateTestPng(80, 60);
             var factory = new BitmapFactory();
             var plain = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting(), CancellationToken.None);
 
-            var restored = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { ImageEnhanceFilter = CreateConfig(RestoreM) }, CancellationToken.None);
-            Assert.Equal(80, restored.PixelWidth);
-            Assert.NotEqual(Pixels(plain), Pixels(restored));
-
-            // Upscale filters only: nothing runs, decoded as usual.
-            var upscaleOnly = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { ImageEnhanceFilter = CreateConfig(UpscaleM) }, CancellationToken.None);
-            Assert.Equal(Pixels(plain), Pixels(upscaleOnly));
+            var inverted = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { ImageEnhanceFilter = CreateConfig(Invert) }, CancellationToken.None);
+            Assert.Equal(80, inverted.PixelWidth);
+            Assert.NotEqual(Pixels(plain), Pixels(inverted));
         }
 
         [Fact]
-        public void ConfigDeepCopiesWithObjectMerge()
-        {
-            // Effect profiles copy settings with ObjectMerge: layers and parameters must be copied, not shared.
-            var source = CreateConfig(UpscaleM, "Anime4K/Anime4K_Clamp_Highlights");
-            source.Layers[0].SetParameter("strength", 0.25);
-            source.Layers[1].IsEnabled = false;
-
-            var copy = new ImageEnhanceFilterConfig();
-            ObjectMerge.Merge(copy, source);
-
-            Assert.True(copy.IsEnabled);
-            Assert.Equal(2, copy.Layers.Count);
-            Assert.NotSame(source.Layers[0], copy.Layers[0]);
-            Assert.NotSame(source.Layers[0].Parameters[0], copy.Layers[0].Parameters[0]);
-            Assert.Equal(UpscaleM, copy.Layers[0].EffectId);
-            Assert.Equal(0.25, copy.Layers[0].GetParameter("strength"));
-            Assert.False(copy.Layers[1].IsEnabled);
-            Assert.Equal(source.GetEnvironmentHashCode(), copy.GetEnvironmentHashCode());
-            Assert.True(source.Equals(copy));
-
-            copy.Layers[0].SetParameter("strength", 0.75);
-            Assert.Equal(0.25, source.Layers[0].GetParameter("strength"));
-        }
-
-        [Fact]
-        public void ParameterChangeRaisesLayersChanged()
-        {
-            var config = CreateConfig(UpscaleM);
-            config.Layers[0].SetParameter("strength", 0.5);
-            var changes = 0;
-            config.PropertyChanged += (s, e) => { if (e.PropertyName == nameof(ImageEnhanceFilterConfig.Layers)) changes++; };
-
-            config.Layers[0].Parameters[0].Value = 0.6;
-
-            Assert.Equal(1, changes);
-        }
-
-        [Fact]
-        public void TargetSizeKeepsAspectRatio()
+        public void TargetSizeKeepsAspectRatioTest()
         {
             Assert.Equal((300, 200), EnhanceFilterService.GetTargetSize(new Size(300, 0), 150, 100));
             Assert.Equal((300, 200), EnhanceFilterService.GetTargetSize(new Size(0, 200), 150, 100));
             Assert.Equal((320, 240), EnhanceFilterService.GetTargetSize(new Size(320, 240), 150, 100));
         }
 
+
+        /// <summary>
+        /// A one-pass filter: OUTPUT is <paramref name="width"/> x <paramref name="height"/>, and
+        /// <paramref name="body"/> computes each pixel from INPUT.
+        /// </summary>
+        private static string Filter(string? when, string width, string height, string body) => $$"""
+            //!NEEVIEW EFFECT
+            //!VERSION 1
+            {{(when is null ? "" : "//!WHEN " + when)}}
+
+            //!TEXTURE
+            Texture2D INPUT;
+
+            //!TEXTURE
+            //!WIDTH {{width}}
+            //!HEIGHT {{height}}
+            Texture2D OUTPUT;
+
+            //!SAMPLER
+            //!FILTER LINEAR
+            SamplerState sam;
+
+            //!PASS 1
+            //!STYLE PS
+            //!IN INPUT
+            //!OUT OUTPUT
+
+            float4 Pass1(float2 pos)
+            {
+                {{body}}
+            }
+            """;
 
         private static ImageEnhanceFilterConfig CreateConfig(params string[] ids)
         {

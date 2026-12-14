@@ -204,7 +204,7 @@ namespace NeeView
         }
 
         /// <summary>
-        /// Filter ID: path relative to the filter folder without extension, e.g. "Anime4K/Anime4K_Upscale_CNN_x2_M"
+        /// Filter ID: path relative to the filter folder without extension, e.g. "Demo/Upscale_x2"
         /// </summary>
         public string EffectId
         {

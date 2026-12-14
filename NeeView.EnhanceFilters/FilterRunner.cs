@@ -72,10 +72,10 @@ namespace NeeView.EnhanceFilters
         public int LastPassCount { get; private set; }
 
         /// <summary>Number of textures the last <see cref="Run"/> had to create (the others came from the pool).</summary>
-        public int LastCreatedTextureCount { get; private set; }
+        internal int LastCreatedTextureCount { get; private set; }
 
         /// <summary>Number of textures kept for the next run.</summary>
-        public int PooledTextureCount => _pool.Values.Sum(e => e.Count);
+        internal int PooledTextureCount => _pool.Values.Sum(e => e.Count);
 
 
         /// <summary>

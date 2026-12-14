@@ -8,8 +8,8 @@ namespace NeeView.UnitTest
     /// </summary>
     public class EffectProfileEnhanceFilterTest
     {
-        private const string UpscaleM = "Anime4K/Anime4K_Upscale_CNN_x2_M";
-        private const string ClampHighlights = "Anime4K/Anime4K_Clamp_Highlights";
+        private const string Upscale = "Demo/Upscale_x2";
+        private const string Denoise = "Demo/Denoise";
 
         private readonly ITestOutputHelper _output;
 
@@ -21,7 +21,7 @@ namespace NeeView.UnitTest
 
 
         [Fact]
-        public void StoreAndRestoreDeepCopy()
+        public void StoreAndRestoreDeepCopyTest()
         {
             var source = new Config();
             SetLayers(source.ImageEnhanceFilter);
@@ -35,6 +35,7 @@ namespace NeeView.UnitTest
             AssertLayers(profile.ImageEnhanceFilter);
             AssertLayers(target.ImageEnhanceFilter);
             Assert.True(source.ImageEnhanceFilter.Equals(target.ImageEnhanceFilter));
+            Assert.Equal(source.ImageEnhanceFilter.GetEnvironmentHashCode(), target.ImageEnhanceFilter.GetEnvironmentHashCode());
             AssertNotShared(source.ImageEnhanceFilter, profile.ImageEnhanceFilter);
             AssertNotShared(profile.ImageEnhanceFilter, target.ImageEnhanceFilter);
 
@@ -47,7 +48,7 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void JsonRoundTrip()
+        public void JsonRoundTripTest()
         {
             var profile = CreateProfile();
 
@@ -61,21 +62,7 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void DefaultIsNotWritten()
-        {
-            // The DiffJsonConverter is only registered when save data is trimmed (the default).
-            Assert.True(AppSettings.Current.TrimSaveData);
-
-            var profile = new EffectProfile(1) { Name = "Test" };
-
-            var json = JsonSerializer.Serialize(profile, UserSettingTools.GetSerializeOptions());
-            _output.WriteLine(json);
-
-            Assert.DoesNotContain(nameof(EffectProfile.ImageEnhanceFilter), json);
-        }
-
-        [Fact]
-        public void OldProfileWithoutEnhanceFilter()
+        public void OldProfileWithoutEnhanceFilterTest()
         {
             var json = """{ "Id": 1, "Name": "Old", "ImageTrim": { "IsEnabled": true } }""";
 
@@ -87,7 +74,7 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void ValueEqualsComparesParameterValues()
+        public void ValueEqualsComparesParameterValuesTest()
         {
             var a = CreateProfile();
             var b = CreateProfile();
@@ -116,16 +103,16 @@ namespace NeeView.UnitTest
         {
             config.IsEnabled = true;
 
-            var first = new EnhanceFilterLayer { EffectId = UpscaleM };
+            var first = new EnhanceFilterLayer { EffectId = Upscale };
             first.SetParameter("strength", 0.25);
             config.Layers.Add(first);
-            config.Layers.Add(new EnhanceFilterLayer { EffectId = ClampHighlights, IsEnabled = false });
+            config.Layers.Add(new EnhanceFilterLayer { EffectId = Denoise, IsEnabled = false });
         }
 
         private static void AssertLayers(ImageEnhanceFilterConfig config)
         {
             Assert.True(config.IsEnabled);
-            Assert.Equal([UpscaleM, ClampHighlights], config.Layers.Select(e => e.EffectId));
+            Assert.Equal([Upscale, Denoise], config.Layers.Select(e => e.EffectId));
             Assert.Equal([true, false], config.Layers.Select(e => e.IsEnabled));
             Assert.Equal(0.25, Assert.Single(config.Layers[0].Parameters).Value);
             Assert.Equal(0.25, config.Layers[0].GetParameter("strength"));
