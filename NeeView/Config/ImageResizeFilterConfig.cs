@@ -14,6 +14,7 @@ namespace NeeView
     {
         [DefaultEquality] private bool _isResizeFilterEnabled = false;
         [DefaultEquality] private ResizeInterpolation _resizeInterpolation = ResizeInterpolation.Lanczos;
+        [DefaultEquality] private ResizeUpscaler _upscaler;
         [DefaultEquality] private bool _isUnsharpMaskEnabled;
         [DefaultEquality] private UnsharpMaskConfig _unsharpMask;
 
@@ -42,6 +43,13 @@ namespace NeeView
         {
             get { return _resizeInterpolation; }
             set { SetProperty(ref _resizeInterpolation, value); }
+        }
+
+        [PropertyMember]
+        public ResizeUpscaler Upscaler
+        {
+            get { return _upscaler; }
+            set { SetProperty(ref _upscaler, value); }
         }
 
         [PropertyMember]
@@ -74,7 +82,7 @@ namespace NeeView
 
         public int GetEnvironmentHashCode()
         {
-            return HashCode.Combine(_isResizeFilterEnabled, _resizeInterpolation, _isUnsharpMaskEnabled, UnsharpMask.GetEnvironmentHashCode());
+            return HashCode.Combine(_isResizeFilterEnabled, _resizeInterpolation, _upscaler, _isUnsharpMaskEnabled, UnsharpMask.GetEnvironmentHashCode());
         }
 
         public ProcessImageSettings CreateProcessImageSetting()

@@ -135,6 +135,12 @@
 
                 <StackPanel Visibility="{Binding Source={x:Static local:Config.Current}, Path=ImageResizeFilter.IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
 
+                    <DockPanel Margin="0,5" Visibility="{Binding HasUpscalers, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Upscalers}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                                SelectedValue="{Binding Source={x:Static local:Config.Current}, Path=ImageResizeFilter.Upscaler}" />
+                        <TextBlock Text="{properties:TextBinding ImageResizeFilterConfig.Upscaler}" VerticalAlignment="Center" />
+                    </DockPanel>
+
                     <DockPanel Margin="0,5">
                         <ComboBox DockPanel.Dock="Right" ItemsSource="{x:Static local:ResizeInterpolationExtensions.ResizeInterpolationList}"
                                 SelectedValue="{Binding Source={x:Static local:Config.Current}, Path=ImageResizeFilter.ResizeInterpolation}" />
