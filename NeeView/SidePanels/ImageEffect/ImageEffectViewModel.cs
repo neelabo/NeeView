@@ -8,6 +8,7 @@ using NeeView.Windows.Property;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Windows.Controls;
 
 namespace NeeView
@@ -69,6 +70,12 @@ namespace NeeView
 
         public PropertyDocument GridLineProfile { get; set; }
 
+        public Dictionary<ResizeUpscaler, string> Upscalers { get; } = Enum.GetValues<ResizeUpscaler>()
+            .Where(k => k == ResizeUpscaler.None || ResizeUpscaleFilter.IsInstalled(k))
+            .ToDictionary(k => k, k => k.ToAliasName());
+
+        public bool HasUpscalers => Upscalers.Count > 1;
+
         public Dictionary<EffectType, string> EffectTypeList { get; } = AliasNameExtensions.GetAliasNameDictionary<EffectType>();
 
         public ObservableCollectionSync<EffectLayer, EffectLayerDocument> EffectLayers { get; set; }
@@ -98,6 +105,7 @@ namespace NeeView
             var viewComponent = MainViewComponent.Current;
 
             Config.Current.ImageResizeFilter.ResizeInterpolation = ResizeInterpolation.Lanczos;
+            Config.Current.ImageResizeFilter.Upscaler = ResizeUpscaler.None;
             Config.Current.ImageResizeFilter.IsUnsharpMaskEnabled = true;
             this.UnsharpMaskProfile.Reset();
         }
