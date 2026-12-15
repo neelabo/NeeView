@@ -27,6 +27,21 @@ namespace NeeView
             return true;
         }
 
+        // The input has already been oriented and upscaled. Resize once to the requested view size.
+        internal static BitmapSource Create(IPixelSource pixels, Size size, ProcessImageSettings settings)
+        {
+            var setting = CreateSetting(size, ImageMimeTypes.Bmp, settings);
+            using var pipeline = MagicImageProcessor.BuildPipeline(pixels, setting);
+            var output = pipeline.PixelSource;
+            if (output.Format != PixelFormats.Bgr24bpp) throw new NotSupportedException();
+            var stride = checked(output.Width * 3);
+            var buffer = new byte[checked(stride * output.Height)];
+            output.CopyPixels(new System.Drawing.Rectangle(0, 0, output.Width, output.Height), stride, buffer);
+            var bitmap = BitmapSource.Create(output.Width, output.Height, 96, 96, System.Windows.Media.PixelFormats.Bgr24, null, buffer, stride);
+            bitmap.Freeze();
+            return bitmap;
+        }
+
         // 注意: sourceは上書きされます
         // TODO: ↑よろしくない
         private static ProcessImageSettings CreateSetting(Size size, string mimeType, ProcessImageSettings? source)
