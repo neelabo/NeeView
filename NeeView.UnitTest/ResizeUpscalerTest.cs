@@ -3,6 +3,18 @@ namespace NeeView.UnitTest
     public class ResizeUpscalerTest
     {
         [Fact]
+        public void EveryUpscalerHasABundledModel()
+        {
+            foreach (var kind in Enum.GetValues<ResizeUpscaler>())
+            {
+                if (kind == ResizeUpscaler.None) continue;
+
+                var model = new FileInfo(ResizeUpscaleFilter.ModelPath(kind));
+                Assert.True(model.Exists && model.Length > 0, model.FullName);
+            }
+        }
+
+        [Fact]
         public void UpscalingIsOptInAndInvalidatesResizeCache()
         {
             var filter = new ImageResizeFilterConfig();

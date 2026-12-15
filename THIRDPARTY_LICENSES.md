@@ -202,3 +202,9 @@ DLL: H.NotifyIcon.dll, H.NotifyIcon.Wpf.dll, H.GeneratedIcons.System.Drawing.dll
 * Copyright (c) 2020 havendv
 * URL: [H.NotifyIcon](https://github.com/HavenDV/H.NotifyIcon)
 * License: [MIT License ](https://github.com/HavenDV/H.NotifyIcon/blob/master/LICENSE.md)
+
+### Super-resolution models
+
+* ACNet.onnx — [Anime4KCPP (ACNet F8B4)](https://github.com/TianZerL/Anime4KCPP), Copyright (c) 2020-2024 TianZerL(TianZer)
+* Waifu2x.onnx, Waifu2xNoise1.onnx — [waifu2x (CUNet)](https://github.com/nagadomi/waifu2x), Copyright (C) 2015 nagadomi, converted from [waifu2x-ncnn-vulkan](https://github.com/nihui/waifu2x-ncnn-vulkan), Copyright (c) 2019 nihui
+* License: MIT (see Libraries/Upscalers/LICENSE.txt in the application directory)

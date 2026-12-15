@@ -231,7 +231,6 @@ ModelManifest.xml
 /NeeView/Properties/PublishProfiles/_*
 !/NeeView/Libraries/x64/
 !/NeeView/Libraries/x86/
-/NeeView/Libraries/Upscalers/*.onnx
 /NeeView/Languages/_*
 /NeeView/Languages/Language.json
 
