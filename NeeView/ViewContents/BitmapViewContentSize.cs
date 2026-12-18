@@ -23,7 +23,10 @@ namespace NeeView
             var sourceSize = SourceSize; // ((BitmapPageContent)Element.Page.Content).PictureInfo.Size;
 
             // not ResizeFilter.IsEnabled => Size.Empty
-            if (!Config.Current.ImageResizeFilter.IsEnabled)
+            // (unless an enhance filter runs at this size: the filters need the display size)
+            var enhanceFilter = Config.Current.ImageEnhanceFilter.Snapshot;
+            if (!Config.Current.ImageResizeFilter.IsEnabled
+                && !(enhanceFilter.IsActive && EnhanceFilterService.Current.WillRun(enhanceFilter, size, sourceSize)))
             {
                 size = sourceSize;
             }

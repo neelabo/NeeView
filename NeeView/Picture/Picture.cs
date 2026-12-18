@@ -72,9 +72,12 @@ namespace NeeView
         }
 
         // 画像生成に影響する設定のハッシュ値取得
-        private static int GetEnvironmentHashCode()
+        private static int GetEnvironmentHashCode(EnhanceFilterSnapshot enhanceFilter)
         {
-            return HashCode.Combine(Config.Current.ImageResizeFilter.GetEnvironmentHashCode(), Config.Current.ImageCustomSize.GetEnvironmentHashCode());
+            var enhanceFilterHash = enhanceFilter.IsActive
+                ? HashCode.Combine(enhanceFilter.GetEnvironmentHashCode(), EnhanceFilterService.Current.Version, Config.Current.EnhanceFilterSetting.MaxInputPixels)
+                : 0;
+            return HashCode.Combine(Config.Current.ImageResizeFilter.GetEnvironmentHashCode(), Config.Current.ImageCustomSize.GetEnvironmentHashCode(), enhanceFilterHash);
         }
 
         /// <summary>
@@ -96,6 +99,11 @@ namespace NeeView
         /// <returns></returns>
         public PictureSizeSource? CreateSizeSource(Size size)
         {
+            return CreateSizeSource(size, Config.Current.ImageEnhanceFilter.Snapshot);
+        }
+
+        private PictureSizeSource? CreateSizeSource(Size size, EnhanceFilterSnapshot enhanceFilter)
+        {
             if (this.PictureInfo is null) return null;
 
             size = size.IsEmpty ? this.PictureInfo.Size : size;
@@ -107,7 +115,7 @@ namespace NeeView
                 size = Size.Empty;
             }
 
-            int filterHashCode = GetEnvironmentHashCode(); // PDFやSVGには関係ないけどまあいっか？
+            int filterHashCode = GetEnvironmentHashCode(enhanceFilter); // PDFやSVGには関係ないけどまあいっか？
 
             return new PictureSizeSource(size, filterHashCode, false);
         }
@@ -120,7 +128,9 @@ namespace NeeView
         /// TODO: 名前は UpdateImageSource のほうがふさわしい
         public async Task<bool> CreateImageSourceAsync(object data, Size size, CancellationToken token)
         {
-            var sizeSource = CreateSizeSource(size);
+            // Read once: the picture is made with the enhance filters its size source says.
+            var enhanceFilter = Config.Current.ImageEnhanceFilter.Snapshot;
+            var sizeSource = CreateSizeSource(size, enhanceFilter);
             if (sizeSource is null) return false;
 
             if (this.ImageSource is not null && _sizeSource == sizeSource)
@@ -139,7 +149,7 @@ namespace NeeView
             Debug.WriteLine($"BMP: {this.PictureSource.ArchiveEntry.EntryName}: {this.PictureInfo.Size} -> {size}");
 #endif
 
-            var image = await CreateImageSourceAsync(data, sizeSource.Size, sizeSource.IsKeepAspectRatio, token);
+            var image = await CreateImageSourceAsync(data, sizeSource.Size, sizeSource.IsKeepAspectRatio, enhanceFilter, token);
             if (image == null)
             {
                 return false;
@@ -163,7 +173,7 @@ namespace NeeView
             }
         }
 
-        private async Task<ImageSource> CreateImageSourceAsync(object data, Size size, bool keepAspectRatio, CancellationToken token)
+        private async Task<ImageSource> CreateImageSourceAsync(object data, Size size, bool keepAspectRatio, EnhanceFilterSnapshot enhanceFilter, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
@@ -178,6 +188,13 @@ namespace NeeView
                     setting.ProcessImageSettings = Config.Current.ImageResizeFilter.CreateProcessImageSetting();
                     setting.ProcessImageSettings.OrientationMode = this.PictureInfo?.Metadata?.IsOrientationEnabled == true ? OrientationMode.Normalize : OrientationMode.Ignore;
                 }
+            }
+
+            // At any size, also the image's own size (an empty size): each filter decides by its own conditions.
+            if (enhanceFilter.IsActive)
+            {
+                setting.ImageEnhanceFilter = enhanceFilter;
+                setting.LimitedSize = this.PictureInfo is { IsLimited: true } info ? info.Size : Size.Empty;
             }
 
             return await MemoryControl.Current.RetryFuncWithMemoryCleanupAsync(_pictureSource.CreateImageSourceAsync(data, size, setting, token));

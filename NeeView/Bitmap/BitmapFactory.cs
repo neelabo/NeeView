@@ -1,4 +1,5 @@
-﻿using System;
+﻿using NeeView.EnhanceFilters;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -28,6 +29,17 @@ namespace NeeView
         /// <param name="token"></param>
         /// <returns></returns>
         public BitmapSource CreateBitmapSource(Stream stream, BitmapInfo? info, Size size, BitmapCreateSetting setting, CancellationToken token)
+        {
+            // by enhance filters (an empty size: shown at the image's own size)
+            if (setting.ImageEnhanceFilter is not null)
+            {
+                return CreateBitmapSourceWithEnhanceFilter(stream, info, size, setting, token);
+            }
+
+            return CreateBitmapSourceWithoutEnhanceFilter(stream, info, size, setting, token);
+        }
+
+        private BitmapSource CreateBitmapSourceWithoutEnhanceFilter(Stream stream, BitmapInfo? info, Size size, BitmapCreateSetting setting, CancellationToken token)
         {
             // by MagicScaler
             if (!size.IsEmpty && setting.Mode == BitmapCreateMode.HighQuality)
@@ -64,6 +76,68 @@ namespace NeeView
 
             // by Default
             return DefaultBitmapFactory.Create(stream, info, size, token);
+        }
+
+        /// <summary>
+        /// Run the enhance filters, then fit the target size. When they do not apply or fail, the picture is
+        /// made as without them.
+        /// </summary>
+        private BitmapSource CreateBitmapSourceWithEnhanceFilter(Stream stream, BitmapInfo? info, Size size, BitmapCreateSetting setting, CancellationToken token)
+        {
+            Debug.Assert(setting.ImageEnhanceFilter is not null);
+
+            var service = EnhanceFilterService.Current;
+            var pos = stream.Position;
+            EnhanceFilterResult? result;
+            string? error = null;
+            try
+            {
+                result = service.TryRun(stream, info, size, setting.LimitedSize, setting.ImageEnhanceFilter, token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (OutOfMemoryException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                token.ThrowIfCancellationRequested();
+                Debug.WriteLine("ImageEnhanceFilter Failed: " + ex.Message);
+                result = null;
+                error = ex.Message;
+            }
+
+            if (result is null)
+            {
+                // Not applied. Without the resize filter, the size was asked for the filters only: decode as
+                // usual (at the limited size, or at the image's own size) and let the view scale it.
+                stream.Position = pos;
+                var picture = setting.Mode == BitmapCreateMode.HighQuality
+                    ? CreateBitmapSourceWithoutEnhanceFilter(stream, info, size, setting, token)
+                    : DefaultBitmapFactory.Create(stream, info, setting.LimitedSize, token);
+                if (error is not null)
+                {
+                    // So that the effect panel can tell why the picture on screen was made without them.
+                    service.SetRunError(picture, error);
+                }
+                return picture;
+            }
+
+            // The filters may stop short of or overshoot the target (e.g. x2 steps). With the resize
+            // filter, fit it exactly with MagicScaler (from the pixels: no image file in between);
+            // otherwise the view scales it like any image.
+            var bitmap = result.Image;
+            var (targetWidth, targetHeight) = EnhanceFilterService.GetTargetSize(size, bitmap.Width, bitmap.Height);
+            var output = setting.Mode == BitmapCreateMode.HighQuality && (bitmap.Width != targetWidth || bitmap.Height != targetHeight)
+                ? _magicScaler.Create(new BgraPixelSource(bitmap.Pixels, bitmap.Width, bitmap.Height, bitmap.Stride), size, setting.ProcessImageSettings)
+                : EnhanceFilterService.ToBitmapSource(bitmap);
+
+            // So that the effect panel can tell which filters the picture on screen was made with.
+            service.SetAppliedEffects(output, result.Effects);
+            return output;
         }
 
         /// <summary>

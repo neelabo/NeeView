@@ -337,6 +337,9 @@ namespace NeeView
             options.Converters.Add(new DiffJsonConverter<ImageGridConfig>());
             options.Converters.Add(new DiffJsonConverter<ImageResizeFilterConfig>());
             options.Converters.Add(new DiffJsonConverter<UnsharpMaskConfig>());
+            options.Converters.Add(new DiffJsonConverter<ImageEnhanceFilterConfig>());
+            options.Converters.Add(new DiffJsonConverter<EnhanceFilterLayer>());
+            options.Converters.Add(new DiffJsonConverter<EnhanceFilterParameter>());
 
             options.Converters.Add(new DiffJsonConverter<ViewConfig>());
             options.Converters.Add(new DiffJsonConverter<MouseConfig>());
@@ -349,6 +352,7 @@ namespace NeeView
 
             options.Converters.Add(new DiffJsonConverter<CommandConfig>());
             options.Converters.Add(new DiffJsonConverter<ScriptConfig>());
+            options.Converters.Add(new DiffJsonConverter<EnhanceFilterSettingConfig>());
 
             options.Converters.Add(new DiffJsonConverter<PrintModelMemento>());
 

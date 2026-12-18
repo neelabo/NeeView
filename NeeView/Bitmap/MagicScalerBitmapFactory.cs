@@ -23,6 +23,14 @@ namespace NeeView
             return _decoder.Create(stream, info, size, setting);
         }
 
+        /// <summary>
+        /// Resizes pixels in memory (see <see cref="MagicScalerBitmapDecoder.Create(IPixelSource, Size, ProcessImageSettings?)"/>).
+        /// </summary>
+        public BitmapSource Create(IPixelSource source, Size size, ProcessImageSettings? setting)
+        {
+            return _decoder.Create(source, size, setting);
+        }
+
         public void CreateImage(Stream stream, BitmapInfo? info, Stream outStream, Size size, BitmapImageFormat format, int quality, CancellationToken token)
         {
             _decoder.CreateImage(stream, info, outStream, size, format, quality, token);

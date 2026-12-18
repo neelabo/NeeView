@@ -35,6 +35,9 @@ namespace NeeView
             EffectLayers = new(Config.Current.ImageEffect.Layers, e => new EffectLayerDocument(e));
             EffectLayers.CollectionChanged += (s, e) => UpdateCanExecute();
 
+            EnhanceFilterLayers = new(Config.Current.ImageEnhanceFilter.Layers, e => new EnhanceFilterLayerDocument(e));
+            EnhanceFilterLayers.CollectionChanged += (s, e) => UpdateCanExecute();
+
             _profileSources = EffectProfileCollection.Current;
             _profileSources.SubscribePropertyChanged(nameof(EffectProfileCollection.SelectedProfile),
                 (s, e) =>
@@ -73,10 +76,19 @@ namespace NeeView
 
         public ObservableCollectionSync<EffectLayer, EffectLayerDocument> EffectLayers { get; set; }
 
+        public ObservableCollectionSync<EnhanceFilterLayer, EnhanceFilterLayerDocument> EnhanceFilterLayers { get; }
+
 
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(AddEffectLayerCommand))]
         public partial bool CanAddEffectLayer { get; private set; }
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(AddEnhanceFilterLayerCommand))]
+        public partial bool CanAddEnhanceFilterLayer { get; private set; }
+
+        [ObservableProperty]
+        public partial bool IsEnhanceFilterEmpty { get; private set; }
 
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(DeleteProfileCommand))]
@@ -89,6 +101,8 @@ namespace NeeView
         private void UpdateCanExecute()
         {
             CanAddEffectLayer = Config.Current.ImageEffect.Layers.CanCreateNew();
+            CanAddEnhanceFilterLayer = Config.Current.ImageEnhanceFilter.CanCreateNew();
+            IsEnhanceFilterEmpty = Config.Current.ImageEnhanceFilter.Layers.Count == 0;
             CanDeleteProfile = _profileSources.CanDelete(SelectedProfile);
             CanRenameProfile = _profileSources.CanRename(SelectedProfile);
         }
@@ -106,6 +120,25 @@ namespace NeeView
         public void AddEffectLayer()
         {
             Config.Current.ImageEffect.Layers.CreateNew();
+        }
+
+        [RelayCommand(CanExecute = nameof(CanAddEnhanceFilterLayer))]
+        public void AddEnhanceFilterLayer()
+        {
+            Config.Current.ImageEnhanceFilter.CreateNew();
+        }
+
+        [RelayCommand]
+        public void RefreshFilterList()
+        {
+            // The layers update their filter lists on EnhanceFilterService.EffectsChanged.
+            EnhanceFilterService.Current.Refresh();
+        }
+
+        [RelayCommand]
+        public void OpenFilterFolder()
+        {
+            EnhanceFilterService.Current.OpenFilterFolder();
         }
 
         [RelayCommand]

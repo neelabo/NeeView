@@ -1,9 +1,14 @@
-﻿using NeeView.Properties;
+﻿using CommunityToolkit.Mvvm.Input;
+using NeeView.Properties;
 using NeeView.Windows;
 using NeeView.Windows.Property;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
 
 namespace NeeView.Setting
 {
@@ -165,14 +170,98 @@ namespace NeeView.Setting
     /// <summary>
     /// Setting: Effect
     /// </summary>
-    public class SettingPageEffect : SettingPage
+    public partial class SettingPageEffect : SettingPage
     {
+        private readonly TextBlock _shaderCacheSizeText;
+
         public SettingPageEffect() : base(TextResources.GetString("SettingPage.Effect"))
         {
+            this.Items = new List<SettingItem>();
+
             var section = new SettingItemSection(TextResources.GetString("SettingPage.Effect.Visual"));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.ImageDotKeep, nameof(ImageDotKeepConfig.Threshold))));
+            this.Items.Add(section);
 
-            this.Items = new List<SettingItem>() { section };
+            _shaderCacheSizeText = new TextBlock() { TextWrapping = TextWrapping.Wrap };
+            _shaderCacheSizeText.SetResourceReference(TextBlock.ForegroundProperty, "Control.GrayText");
+            UpdateShaderCacheSize();
+
+            section = new SettingItemSection(TextResources.GetString("SettingPage.Effect.EnhanceFilter"));
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.ImageEnhanceFilter, nameof(ImageEnhanceFilterConfig.IsEnabled))));
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.EnhanceFilterSetting, nameof(EnhanceFilterSettingConfig.FilterFolder), new PropertyMemberElementOptions() { EmptyValue = SaveDataProfile.DefaultEnhanceFiltersFolder }))
+            {
+                IsStretch = true,
+                SubContent = UIElementTools.CreateHyperlink(TextResources.GetString("SettingPage.Effect.EnhanceFilter.OpenFolder"), OpenFilterFolderCommand),
+            });
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.EnhanceFilterSetting, nameof(EnhanceFilterSettingConfig.MaxInputPixels))));
+            section.Children.Add(new SettingItemButton(TextResources.GetString("SettingPage.Effect.EnhanceFilter.Refresh"), TextResources.GetString("SettingPage.Effect.EnhanceFilter.RefreshButton"), RefreshFilterListCommand));
+            section.Children.Add(new SettingItemButton(TextResources.GetString("SettingPage.Effect.EnhanceFilter.CacheClear"), TextResources.GetString("SettingPage.Effect.EnhanceFilter.CacheClearButton"), ClearShaderCacheCommand)
+            {
+                SubContent = _shaderCacheSizeText,
+            });
+            this.Items.Add(section);
+        }
+
+
+        [RelayCommand]
+        private void OpenFilterFolder()
+        {
+            EnhanceFilterService.Current.OpenFilterFolder();
+        }
+
+        [RelayCommand]
+        private void RefreshFilterList()
+        {
+            EnhanceFilterService.Current.Refresh();
+        }
+
+        [RelayCommand]
+        private void ClearShaderCache(UIElement? element)
+        {
+            var owner = element is not null ? Window.GetWindow(element) : null;
+
+            var confirmDialog = new MessageDialog(TextResources.GetString("SettingPage.Effect.EnhanceFilter.CacheClear"), TextResources.GetString("SettingPage.Effect.EnhanceFilter.CacheClearConfirm"));
+            confirmDialog.Commands.Add(UICommands.OK);
+            confirmDialog.Commands.Add(UICommands.Cancel);
+            if (!confirmDialog.ShowDialog(owner).IsPossible)
+            {
+                return;
+            }
+
+            long clearedSize = 0;
+            var progressDialog = new ProgressDialog(owner);
+            progressDialog.ShowDialog(token => Task.Run(() =>
+            {
+                var service = EnhanceFilterService.Current;
+                var oldSize = service.GetCacheSize();
+                service.ClearCache();
+                // Files in use are left behind
+                clearedSize = Math.Max(0, oldSize - service.GetCacheSize());
+            }, token));
+
+            UpdateShaderCacheSize();
+
+            MessageDialog? resultDialog = progressDialog.Result switch
+            {
+                ProgressDialogResult.Completed => new MessageDialog(TextResources.GetString("Message.DeleteSuccess"), TextResources.GetFormatString("SettingPage.Effect.EnhanceFilter.CacheCleared", ToMegabytes(clearedSize))),
+                ProgressDialogResult.Faulted => new MessageDialog(TextResources.GetString("Message.DeleteFailed"), progressDialog.Exception?.Message ?? ""),
+                _ => null,
+            };
+            resultDialog?.ShowDialog(owner);
+
+            // The window may be left inactive after the dialogs
+            owner?.Activate();
+        }
+
+        private void UpdateShaderCacheSize()
+        {
+            var size = EnhanceFilterService.Current.GetCacheSize();
+            _shaderCacheSizeText.Text = TextResources.GetFormatString("SettingPage.Effect.EnhanceFilter.CacheSize", ToMegabytes(size));
+        }
+
+        private static string ToMegabytes(long bytes)
+        {
+            return (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture);
         }
     }
 }

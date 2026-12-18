@@ -128,6 +128,154 @@
                 <Separator />
 
                 <DockPanel Margin="0,5">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource NavigateButtonStyle}" HorizontalAlignment="Left" Command="{Binding AddEnhanceFilterLayerCommand}"
+                                Visibility="{Binding Source={x:Static local:Config.Current}, Path=ImageEnhanceFilter.IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Image Style="{StaticResource AddIconImageStyle}" />
+                        </Button>
+                        <nwc:ToggleSwitch IsChecked="{Binding Source={x:Static local:Config.Current}, Path=ImageEnhanceFilter.IsEnabled}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Text="{properties:TextBinding Effect.EnhanceFilter}" VerticalAlignment="Center"
+                            ToolTip="{properties:TextBinding ImageEnhanceFilterConfig.IsEnabled.Remarks}" />
+                </DockPanel>
+
+                <StackPanel Visibility="{Binding Source={x:Static local:Config.Current}, Path=ImageEnhanceFilter.IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+
+                    <ItemsControl ItemsSource="{Binding EnhanceFilterLayers}" IsTabStop="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+
+                                    <DockPanel Margin="0,0,0,10" LastChildFill="True" Background="Transparent" KeyboardNavigation.TabNavigation="Local" >
+                                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" KeyboardNavigation.TabIndex="3">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Setter Property="Visibility" Value="Hidden"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DockPanel}, Path=IsMouseOver}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
+                                            <Button Style="{StaticResource NavigateButtonStyle}" Command="{Binding MoveUpCommand}">
+                                                <Image Style="{StaticResource KeyboardArrowUpIconImageStyle}" />
+                                            </Button>
+                                            <Button Style="{StaticResource NavigateButtonStyle}" Command="{Binding MoveDownCommand}">
+                                                <Image Style="{StaticResource KeyboardArrowDownIconImageStyle}" />
+                                            </Button>
+                                            <Button Style="{StaticResource NavigateButtonStyle}" Command="{Binding DeleteCommand}">
+                                                <Image Style="{StaticResource ClearIconImageStyle}" />
+                                            </Button>
+                                        </StackPanel>
+
+                                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center" Width="22" TabIndex="1" />
+
+                                        <!-- Looks like a ComboBox; opens a menu with a submenu per folder -->
+                                        <Grid KeyboardNavigation.TabIndex="2">
+                                            <ToggleButton Template="{StaticResource NVComboBoxToggleButton}" FocusVisualStyle="{StaticResource NVFocusVisual}"
+                                                          Foreground="{DynamicResource Control.Accent}" Background="{DynamicResource Item.MouseOver.Background}"
+                                                          BorderBrush="{DynamicResource Item.MouseOver.Border}" MinHeight="26" ToolTip="{Binding FilterId}">
+                                                <nwc:DropDownMenuBehavior.DropDownMenu>
+                                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}" ItemsSource="{Binding FilterMenu}">
+                                                        <ContextMenu.Resources>
+                                                            <!-- Implicit, so that it applies to the items of the submenus too -->
+                                                            <Style TargetType="{x:Type MenuItem}" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                                                <Setter Property="ItemsSource" Value="{Binding Children}" />
+                                                                <Setter Property="Command" Value="{Binding SelectCommand}" />
+                                                                <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
+                                                                <Setter Property="ToolTip" Value="{Binding Id}" />
+                                                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                                                                <!-- A TextBlock, so that underscores in the names are not taken as access keys -->
+                                                                <Setter Property="HeaderTemplate">
+                                                                    <Setter.Value>
+                                                                        <DataTemplate>
+                                                                            <TextBlock Text="{Binding Name}" />
+                                                                        </DataTemplate>
+                                                                    </Setter.Value>
+                                                                </Setter>
+                                                            </Style>
+                                                        </ContextMenu.Resources>
+                                                    </ContextMenu>
+                                                </nwc:DropDownMenuBehavior.DropDownMenu>
+                                            </ToggleButton>
+                                            <TextBlock Text="{Binding FilterName}" Margin="8,0,24,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Control.Accent}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
+                                            <TextBlock Text="{properties:TextBinding Effect.EnhanceFilter.SelectFilter}" Margin="8,0,24,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Control.GrayText}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"
+                                                       Visibility="{Binding IsFilterEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        </Grid>
+
+                                    </DockPanel>
+
+                                    <TextBlock Text="{Binding StatusMessage}" ToolTip="{Binding StatusDetail}" Margin="22,-5,0,5" TextWrapping="Wrap"
+                                               Visibility="{Binding StatusMessage, Converter={StaticResource StringNullOrWhiteSpaceToVisibilityConverter}}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Alert">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Control.Accent}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Info">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Control.GrayText}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+
+                                    <ItemsControl ItemsSource="{Binding Parameters}" Margin="22,0,0,0" IsTabStop="False"
+                                                  Visibility="{Binding IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,0,0,5" KeyboardNavigation.TabNavigation="Local">
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Style="{StaticResource NavigateButtonStyle}" Command="{Binding ResetCommand}"
+                                                                ToolTip="{properties:TextBinding Effect.EnhanceFilter.ResetParameter}" TabIndex="2">
+                                                            <TextBlock Text="&#x21BA;" />
+                                                        </Button>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ValueText}" Margin="5,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Background="Transparent">
+                                                            <TextBlock.InputBindings>
+                                                                <MouseBinding Gesture="LeftDoubleClick" Command="{Binding ResetCommand}" />
+                                                            </TextBlock.InputBindings>
+                                                        </TextBlock>
+                                                    </DockPanel>
+                                                    <!-- Value is bound after the range so that it is not clipped to the default range of the slider. -->
+                                                    <Slider Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Value="{Binding Value}"
+                                                            SmallChange="{Binding SmallChange}" LargeChange="{Binding LargeChange}"
+                                                            TickFrequency="{Binding TickFrequency, Mode=OneWay}" IsSnapToTickEnabled="{Binding IsSnapToTick, Mode=OneWay}"
+                                                            TabIndex="1" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <Separator/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="{properties:TextBinding Effect.EnhanceFilter.Empty}" Margin="10,5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Control.GrayText}"
+                               Visibility="{Binding IsEnhanceFilterEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                    <WrapPanel HorizontalAlignment="Right">
+                        <Button Margin="5" Command="{Binding RefreshFilterListCommand}">
+                            <TextBlock Margin="5" Text="{properties:TextBinding Effect.EnhanceFilter.Refresh}" Foreground="{DynamicResource Control.Accent}" />
+                        </Button>
+                        <Button Margin="5" Command="{Binding OpenFilterFolderCommand}">
+                            <TextBlock Margin="5" Text="{properties:TextBinding Effect.EnhanceFilter.OpenFolder}" Foreground="{DynamicResource Control.Accent}" />
+                        </Button>
+                    </WrapPanel>
+
+                </StackPanel>
+
+                <Separator />
+
+                <DockPanel Margin="0,5">
                     <nwc:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding Source={x:Static local:Config.Current}, Path=ImageResizeFilter.IsEnabled}"
                             VerticalAlignment="Center" />
                     <TextBlock Text="{properties:TextBinding Effect.ResizeFilter}" VerticalAlignment="Center" />
