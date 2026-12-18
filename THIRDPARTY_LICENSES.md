@@ -202,3 +202,23 @@ DLL: H.NotifyIcon.dll, H.NotifyIcon.Wpf.dll, H.GeneratedIcons.System.Drawing.dll
 * Copyright (c) 2020 havendv
 * URL: [H.NotifyIcon](https://github.com/HavenDV/H.NotifyIcon)
 * License: [MIT License ](https://github.com/HavenDV/H.NotifyIcon/blob/master/LICENSE.md)
+
+### Vortice.Windows
+
+DLL: Vortice.Direct3D11.dll, Vortice.D3DCompiler.dll, Vortice.DXGI.dll, Vortice.DirectX.dll
+
+* Copyright (c) Amer Koleci and Contributors
+* URL: [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows)
+* License: [MIT License](https://github.com/amerkoleci/Vortice.Windows/blob/main/LICENSE)
+
+DLL: Vortice.Mathematics.dll
+
+* Copyright (c) Amer Koleci and contributors
+* URL: [Vortice.Mathematics](https://github.com/amerkoleci/Vortice.Mathematics)
+* License: [MIT License](https://github.com/amerkoleci/Vortice.Mathematics/blob/main/LICENSE)
+
+DLL: SharpGen.Runtime.dll, SharpGen.Runtime.COM.dll
+
+* Copyright (c) 2010-2017 Alexandre Mutel, 2017 Jeremy Koritzinsky
+* URL: [SharpGenTools](https://github.com/SharpGenTools/SharpGenTools)
+* License: [MIT License](https://github.com/SharpGenTools/SharpGenTools/blob/main/LICENSE.txt)
