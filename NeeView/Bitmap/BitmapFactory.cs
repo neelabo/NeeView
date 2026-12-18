@@ -39,11 +39,11 @@ namespace NeeView
                     return bitmap;
                 }
 
-                // Not applied. Without the resize filter, keep the usual behavior: decode at the
-                // image's own size and let the view scale it.
+                // Not applied. Without the resize filter, the size was asked for the filters only: decode as
+                // usual (at the limited size, or at the image's own size) and let the view scale it.
                 if (setting.Mode != BitmapCreateMode.HighQuality)
                 {
-                    return DefaultBitmapFactory.Create(stream, info, Size.Empty, token);
+                    return DefaultBitmapFactory.Create(stream, info, setting.LimitedSize, token);
                 }
             }
 
@@ -96,7 +96,7 @@ namespace NeeView
             EnhanceFilterResult? result;
             try
             {
-                result = service.TryRun(stream, info, size, setting.ImageEnhanceFilter, token);
+                result = service.TryRun(stream, info, size, setting.LimitedSize, setting.ImageEnhanceFilter, token);
             }
             catch (OperationCanceledException)
             {

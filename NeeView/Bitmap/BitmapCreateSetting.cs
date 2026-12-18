@@ -1,4 +1,5 @@
 ﻿using PhotoSauce.MagicScaler;
+using System.Windows;
 
 namespace NeeView
 {
@@ -26,5 +27,11 @@ namespace NeeView
         /// Enhance filters. Not used when null
         /// </summary>
         public ImageEnhanceFilterConfig? ImageEnhanceFilter { get; set; }
+
+        /// <summary>
+        /// The size the image is limited to by the maximum image size, or empty when it is not limited.
+        /// The enhance filters read the image at this size (they decode it themselves)
+        /// </summary>
+        public Size LimitedSize { get; set; } = Size.Empty;
     }
 }

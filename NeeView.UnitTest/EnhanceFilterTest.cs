@@ -102,7 +102,7 @@ namespace NeeView.UnitTest
             var png = CreateTestPng(80, 60);
             var config = Compiled(CreateConfig(Invert, Upscale, Shrink, Upscale));
 
-            var bitmap = ToBitmap(_service.TryRun(new MemoryStream(png), null, new Size(120, 0), config, CancellationToken.None));
+            var bitmap = ToBitmap(_service.TryRun(new MemoryStream(png), null, new Size(120, 0), Size.Empty, config, CancellationToken.None));
 
             Assert.NotNull(bitmap);
             Assert.Equal(120, bitmap.PixelWidth);
@@ -147,13 +147,13 @@ namespace NeeView.UnitTest
 
             // The broken layer is skipped; the other one runs.
             var png = CreateTestPng(64, 64);
-            var bitmap = ToBitmap(service.TryRun(new MemoryStream(png), null, new Size(128, 128), config, CancellationToken.None));
+            var bitmap = ToBitmap(service.TryRun(new MemoryStream(png), null, new Size(128, 128), Size.Empty, config, CancellationToken.None));
             Assert.NotNull(bitmap);
             Assert.Equal(128, bitmap.PixelWidth);
 
             // Not compiled again.
             await service.RequestCompile(CreateConfig("Broken"));
-            Assert.Null(service.TryRun(new MemoryStream(png), null, new Size(128, 128), CreateConfig("Broken"), CancellationToken.None));
+            Assert.Null(service.TryRun(new MemoryStream(png), null, new Size(128, 128), Size.Empty, CreateConfig("Broken"), CancellationToken.None));
             Assert.Equal(1, changes);
 
             // Refresh forgets the error: the filter is compiled again when it is next run.
@@ -207,12 +207,12 @@ namespace NeeView.UnitTest
             var png = CreateTestPng(64, 64);
             var version = service.Version;
 
-            Assert.Null(service.TryRun(new MemoryStream(png), null, Size.Empty, config, CancellationToken.None));
+            Assert.Null(service.TryRun(new MemoryStream(png), null, Size.Empty, Size.Empty, config, CancellationToken.None));
 
             await service.RequestCompile(config);
             Assert.Equal([(true, true)], completed);
             Assert.NotEqual(version, service.Version);
-            var result = service.TryRun(new MemoryStream(png), null, Size.Empty, config, CancellationToken.None);
+            var result = service.TryRun(new MemoryStream(png), null, Size.Empty, Size.Empty, config, CancellationToken.None);
             Assert.NotNull(result);
 
             // The result carries the filters it was made with (the caller records them for the effect panel).
@@ -236,7 +236,7 @@ namespace NeeView.UnitTest
             service.CompileCompleted += (s, e) => { lock (completed) completed.Add((e.HasCompiled, e.RemakesPages)); };
             var version = service.Version;
 
-            Assert.NotNull(service.TryRun(new MemoryStream(CreateTestPng(64, 64)), null, Size.Empty, config, CancellationToken.None));
+            Assert.NotNull(service.TryRun(new MemoryStream(CreateTestPng(64, 64)), null, Size.Empty, Size.Empty, config, CancellationToken.None));
             Assert.Equal(version, service.Version);
             lock (completed) Assert.Equal([(false, false)], completed);
         }

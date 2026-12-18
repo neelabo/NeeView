@@ -188,6 +188,7 @@ namespace NeeView
             if (Config.Current.ImageEnhanceFilter.IsActive)
             {
                 setting.ImageEnhanceFilter = Config.Current.ImageEnhanceFilter;
+                setting.LimitedSize = this.PictureInfo is { IsLimited: true } info ? info.Size : Size.Empty;
             }
 
             return await MemoryControl.Current.RetryFuncWithMemoryCleanupAsync(_pictureSource.CreateImageSourceAsync(data, size, setting, token));

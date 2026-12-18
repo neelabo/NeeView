@@ -209,28 +209,33 @@ namespace NeeView
         }
 
         /// <summary>
-        /// Decodes the image at its own size and runs the enabled filter layers whose conditions hold.
-        /// Returns the result as BGRA pixels (its size may differ from the target), so that a caller that
-        /// resizes it further does not need a bitmap of the full result first. The caller records the
-        /// filters of the picture it makes from it with <see cref="SetAppliedEffects"/>.
+        /// Decodes the image (at its own size, or at the limited size) and runs the enabled filter layers whose
+        /// conditions hold. Returns the result as BGRA pixels (its size may differ from the target), so that a
+        /// caller that resizes it further does not need a bitmap of the full result first. The caller records
+        /// the filters of the picture it makes from it with <see cref="SetAppliedEffects"/>.
         /// </summary>
         /// <param name="size">The requested picture size (a zero width or height keeps the aspect ratio; empty = the source size)</param>
+        /// <param name="limitedSize">The size the image is limited to by the maximum image size, or empty when it is not limited</param>
         /// <returns>The result, or null when the filters do not apply (no layer runs at this size,
         /// image too large, no usable layer, or filters not ready).</returns>
-        public EnhanceFilterResult? TryRun(Stream stream, BitmapInfo? info, Size size, ImageEnhanceFilterConfig config, CancellationToken token)
+        public EnhanceFilterResult? TryRun(Stream stream, BitmapInfo? info, Size size, Size limitedSize, ImageEnhanceFilterConfig config, CancellationToken token)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!config.IsActive) return null;
 
             // Nothing to do at this size, or the filters are not ready: skip decoding (the size of the image is known before decoding).
-            if (info is not null && info.PixelWidth > 0 && info.PixelHeight > 0)
+            if (!limitedSize.IsEmpty)
+            {
+                if (SelectReadyLayers(config, size, (int)Math.Round(limitedSize.Width), (int)Math.Round(limitedSize.Height), token) is null) return null;
+            }
+            else if (info is not null && info.PixelWidth > 0 && info.PixelHeight > 0)
             {
                 var (width, height) = info.IsTranspose ? (info.PixelHeight, info.PixelWidth) : (info.PixelWidth, info.PixelHeight);
                 if (SelectReadyLayers(config, size, width, height, token) is null) return null;
             }
 
-            // Decoded at its own size; the default decoder applies the EXIF orientation.
-            var source = DefaultBitmapFactory.Create(stream, info, Size.Empty, token);
+            // The default decoder applies the EXIF orientation.
+            var source = DefaultBitmapFactory.Create(stream, info, limitedSize, token);
             var (targetWidth, targetHeight) = GetTargetSize(size, source.PixelWidth, source.PixelHeight);
 
             token.ThrowIfCancellationRequested();
