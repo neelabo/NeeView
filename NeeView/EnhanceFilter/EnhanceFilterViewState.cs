@@ -49,7 +49,11 @@ namespace NeeView
 
             sourceSize = contentSize.SourceSize;
             if (sourceSize.IsEmpty || sourceSize.Width <= 0 || sourceSize.Height <= 0) return false;
-            pictureSize = contentSize.GetPictureSize();
+            // On the UI thread: a filter not read yet is shown as compiling anyway.
+            using (EnhanceFilterService.SkipUnreadFilters())
+            {
+                pictureSize = contentSize.GetPictureSize();
+            }
             return true;
         }
 

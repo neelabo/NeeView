@@ -84,6 +84,9 @@ namespace NeeView
 
         private static EnhanceFilterService? _override;
 
+        [ThreadStatic]
+        private static bool _skipUnreadFilters;
+
         public static EnhanceFilterService Current => _override ?? _current.Value;
 
         /// <summary>
@@ -92,6 +95,18 @@ namespace NeeView
         internal static void OverrideCurrent(EnhanceFilterService? service)
         {
             _override = service;
+        }
+
+        /// <summary>
+        /// Within this scope, on this thread, filters whose files have not been read yet are left out instead of
+        /// read (see <see cref="WillRun"/>). For the UI thread: reading a large filter takes about half a second,
+        /// and the compile threads read it anyway.
+        /// </summary>
+        public static IDisposable SkipUnreadFilters()
+        {
+            var old = _skipUnreadFilters;
+            _skipUnreadFilters = true;
+            return new AnonymousDisposable(() => _skipUnreadFilters = old);
         }
 
         /// <summary>
@@ -348,11 +363,14 @@ namespace NeeView
         }
 
         /// <summary>
-        /// The filter, or null when it does not exist, is broken or failed to compile. Reads the filter file when needed.
+        /// The filter, or null when it does not exist, is broken or failed to compile. Reads the filter file when
+        /// needed, unless within <see cref="SkipUnreadFilters"/>.
         /// </summary>
         private FilterEffect? FindUsableEffect(string id)
         {
-            var effect = _library.Find(id)?.Effect;
+            var entry = _library.Find(id);
+            if (entry is null || (_skipUnreadFilters && !entry.IsLoaded)) return null;
+            var effect = entry.Effect;
             return effect is null || _compileErrors.TryGetValue(effect, out _) ? null : effect;
         }
 
