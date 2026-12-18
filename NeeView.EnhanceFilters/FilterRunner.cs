@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -228,7 +229,7 @@ namespace NeeView.EnhanceFilters
                 result.Add(new FilterLayerEvaluation(layer, runs, width, height));
                 if (!runs) continue;
 
-                // Same rule as RunCore: the size changes only when a non-deferred pass writes OUTPUT.
+                // The size changes only when a non-deferred pass writes OUTPUT (RunCore asserts that it follows this).
                 if (effect.Passes.Any(e => !e.Deferred && e.Outputs.Contains(FilterEffect.OutputName)))
                 {
                     width = (int)vars["OUTPUT_WIDTH"];
@@ -298,18 +299,18 @@ namespace NeeView.EnhanceFilters
                 var deferredWork = new List<(LayerState State, FilterPass Pass)>();
                 bool anyLayer = false;
 
-                foreach (var layer in layers)
+                foreach (var evaluation in EvaluateLayers(image.Width, image.Height, targetWidth, targetHeight, layers))
                 {
+                    if (!evaluation.Runs) continue;
+
                     token.ThrowIfCancellationRequested();
+                    var layer = evaluation.Layer;
                     var effect = layer.Effect;
+                    Debug.Assert(current.Width == evaluation.InputWidth && current.Height == evaluation.InputHeight);
                     var vars = CreateVariables(effect, current.Width, current.Height, targetWidth, targetHeight, image.Width, image.Height);
                     var outputWidth = (int)vars["OUTPUT_WIDTH"];
                     var outputHeight = (int)vars["OUTPUT_HEIGHT"];
 
-                    if (effect.When is not null && !effect.When.EvaluateBool(vars))
-                    {
-                        continue;
-                    }
                     CheckSize(outputWidth, effect, FilterEffect.OutputName);
                     CheckSize(outputHeight, effect, FilterEffect.OutputName);
 

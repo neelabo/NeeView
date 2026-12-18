@@ -24,8 +24,9 @@ namespace NeeView
 
             // not ResizeFilter.IsEnabled => Size.Empty
             // (unless an enhance filter runs at this size: the filters need the display size)
+            var enhanceFilter = Config.Current.ImageEnhanceFilter.Snapshot;
             if (!Config.Current.ImageResizeFilter.IsEnabled
-                && !(Config.Current.ImageEnhanceFilter.IsActive && EnhanceFilterService.Current.WillRun(Config.Current.ImageEnhanceFilter, size, sourceSize)))
+                && !(enhanceFilter.IsActive && EnhanceFilterService.Current.WillRun(enhanceFilter, size, sourceSize)))
             {
                 size = sourceSize;
             }

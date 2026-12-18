@@ -140,20 +140,20 @@ namespace NeeView.UnitTest
             Assert.Null(service.GetError(entry));
 
             var config = CreateConfig("Broken", Upscale);
-            await service.RequestCompile(config);
+            await service.RequestCompile(config.Snapshot);
             Assert.Contains("undefined_function", service.GetError(entry));
             Assert.Equal(1, changes);
             Assert.Equal(new[] { "Broken" }, failed);
 
             // The broken layer is skipped; the other one runs.
             var png = CreateTestPng(64, 64);
-            var bitmap = ToBitmap(service.TryRun(new MemoryStream(png), null, new Size(128, 128), Size.Empty, config, CancellationToken.None));
+            var bitmap = ToBitmap(service.TryRun(new MemoryStream(png), null, new Size(128, 128), Size.Empty, config.Snapshot, CancellationToken.None));
             Assert.NotNull(bitmap);
             Assert.Equal(128, bitmap.PixelWidth);
 
             // Not compiled again.
-            await service.RequestCompile(CreateConfig("Broken"));
-            Assert.Null(service.TryRun(new MemoryStream(png), null, new Size(128, 128), Size.Empty, CreateConfig("Broken"), CancellationToken.None));
+            await service.RequestCompile(CreateConfig("Broken").Snapshot);
+            Assert.Null(service.TryRun(new MemoryStream(png), null, new Size(128, 128), Size.Empty, CreateConfig("Broken").Snapshot, CancellationToken.None));
             Assert.Equal(1, changes);
 
             // Refresh forgets the error: the filter is compiled again when it is next run.
@@ -207,12 +207,12 @@ namespace NeeView.UnitTest
             var png = CreateTestPng(64, 64);
             var version = service.Version;
 
-            Assert.Null(service.TryRun(new MemoryStream(png), null, Size.Empty, Size.Empty, config, CancellationToken.None));
+            Assert.Null(service.TryRun(new MemoryStream(png), null, Size.Empty, Size.Empty, config.Snapshot, CancellationToken.None));
 
-            await service.RequestCompile(config);
+            await service.RequestCompile(config.Snapshot);
             Assert.Equal([(true, true)], completed);
             Assert.NotEqual(version, service.Version);
-            var result = service.TryRun(new MemoryStream(png), null, Size.Empty, Size.Empty, config, CancellationToken.None);
+            var result = service.TryRun(new MemoryStream(png), null, Size.Empty, Size.Empty, config.Snapshot, CancellationToken.None);
             Assert.NotNull(result);
 
             // The result carries the filters it was made with (the caller records them for the effect panel).
@@ -228,7 +228,7 @@ namespace NeeView.UnitTest
             var config = CreateConfig(Invert);
             using (var first = new EnhanceFilterService(() => _folder, cache, () => 4_000_000))
             {
-                await first.RequestCompile(config);
+                await first.RequestCompile(config.Snapshot);
             }
 
             using var service = new EnhanceFilterService(() => _folder, cache, () => 4_000_000);
@@ -236,7 +236,7 @@ namespace NeeView.UnitTest
             service.CompileCompleted += (s, e) => { lock (completed) completed.Add((e.HasCompiled, e.RemakesPages)); };
             var version = service.Version;
 
-            Assert.NotNull(service.TryRun(new MemoryStream(CreateTestPng(64, 64)), null, Size.Empty, Size.Empty, config, CancellationToken.None));
+            Assert.NotNull(service.TryRun(new MemoryStream(CreateTestPng(64, 64)), null, Size.Empty, Size.Empty, config.Snapshot, CancellationToken.None));
             Assert.Equal(version, service.Version);
             lock (completed) Assert.Equal([(false, false)], completed);
         }
@@ -255,7 +255,7 @@ namespace NeeView.UnitTest
             // Not compiled (and the filter files not read) yet.
             Assert.Equal([EnhanceFilterLayerStatus.Compiling, EnhanceFilterLayerStatus.Compiling, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(service, new Size(50, 50), source));
 
-            await service.RequestCompile(config);
+            await service.RequestCompile(config.Snapshot);
             Assert.Equal([EnhanceFilterLayerStatus.Applied, EnhanceFilterLayerStatus.Skipped, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(service, new Size(50, 50), source));
             Assert.Equal([EnhanceFilterLayerStatus.Applied, EnhanceFilterLayerStatus.Applied, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(service, new Size(200, 200), source));
             Assert.Equal([EnhanceFilterLayerStatus.Ready, EnhanceFilterLayerStatus.Ready, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(service, Size.Empty, Size.Empty));
@@ -270,7 +270,7 @@ namespace NeeView.UnitTest
 
             // Another filter of the chain is not compiled yet (here: not even started): the page waits for it.
             using var partly = new EnhanceFilterService(() => _folder, null, () => 4_000_000);
-            await partly.RequestCompile(CreateConfig(Invert));
+            await partly.RequestCompile(CreateConfig(Invert).Snapshot);
             Assert.Equal([EnhanceFilterLayerStatus.Waiting, EnhanceFilterLayerStatus.Compiling, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None],
                 partly.GetLayerStates(config, new Size(200, 200), source, []).Select(e => e.Status));
 
@@ -280,7 +280,7 @@ namespace NeeView.UnitTest
             Assert.Equal((100, 50), (skipped.InputWidth, skipped.TargetWidth));
 
             using var limited = new EnhanceFilterService(() => _folder, null, () => 9_999);
-            await limited.RequestCompile(config);
+            await limited.RequestCompile(config.Snapshot);
             Assert.Equal([EnhanceFilterLayerStatus.TooLarge, EnhanceFilterLayerStatus.TooLarge, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(limited, new Size(200, 200), source));
         }
 
@@ -320,10 +320,10 @@ namespace NeeView.UnitTest
         /// <summary>
         /// Compiles the filters of the settings with the test's service, as the application does when they are chosen.
         /// </summary>
-        private ImageEnhanceFilterConfig Compiled(ImageEnhanceFilterConfig config)
+        private EnhanceFilterSnapshot Compiled(ImageEnhanceFilterConfig config)
         {
-            _service.RequestCompile(config).Wait();
-            return config;
+            _service.RequestCompile(config.Snapshot).Wait();
+            return config.Snapshot;
         }
 
         private static ImageEnhanceFilterConfig CreateConfig(params string[] ids)

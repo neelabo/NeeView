@@ -71,12 +71,10 @@ namespace NeeView
         /// filters that the settings no longer use. Returns at once; the filters are read on another thread.
         /// </summary>
         /// <returns>A task that ends when the requested filters have compiled, failed or been canceled.</returns>
-        public Task RequestCompile(ImageEnhanceFilterConfig config)
+        public Task RequestCompile(EnhanceFilterSnapshot config)
         {
-            // The settings are read here (the UI thread may change them); parsing a filter can take a while.
-            var ids = config.IsEnabled
-                ? config.Layers.Where(e => e.IsEnabled && !string.IsNullOrEmpty(e.EffectId)).Select(e => e.EffectId).ToList()
-                : new List<string>();
+            // Parsing a filter can take a while: on another thread.
+            var ids = config.Layers.Select(e => e.EffectId).ToList();
             var sequence = Interlocked.Increment(ref _requestSequence);
             return Task.Run(() => RequestCompileCore(ids, sequence));
         }
@@ -93,9 +91,8 @@ namespace NeeView
                 var effects = new List<FilterEffect>();
                 foreach (var id in ids)
                 {
-                    var effect = _library.Find(id)?.Effect;
-                    if (effect is null || _compileErrors.TryGetValue(effect, out _)) continue;
-                    if (!effects.Contains(effect)) effects.Add(effect);
+                    var effect = FindUsableEffect(id);
+                    if (effect is not null && !effects.Contains(effect)) effects.Add(effect);
                 }
 
                 List<Task> ends;
@@ -205,7 +202,7 @@ namespace NeeView
             for (int i = 0; i < config.Layers.Count; i++)
             {
                 var layer = config.Layers[i];
-                if (!config.IsEnabled || !layer.IsEnabled || string.IsNullOrEmpty(layer.EffectId))
+                if (!config.IsUsable(layer))
                 {
                     states[i] = new EnhanceFilterLayerState(layer, EnhanceFilterLayerStatus.None);
                     continue;
@@ -245,7 +242,7 @@ namespace NeeView
             var sourceHeight = (int)Math.Round(sourceSize.Height);
             if (usable.Count == 0 || sourceWidth <= 0 || sourceHeight <= 0) return states;
 
-            var tooLarge = (long)sourceWidth * sourceHeight > _maxInputPixels();
+            var tooLarge = IsTooLarge(sourceWidth, sourceHeight);
             var (targetWidth, targetHeight) = GetTargetSize(size, sourceWidth, sourceHeight);
             var evaluations = FilterRunner.EvaluateLayers(sourceWidth, sourceHeight, targetWidth, targetHeight, usable.Select(e => e.Layer));
 

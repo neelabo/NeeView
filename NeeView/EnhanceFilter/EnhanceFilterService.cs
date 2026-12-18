@@ -50,9 +50,9 @@ namespace NeeView
             // Compile the filters as soon as they are chosen (also when the effect profile changes), and
             // again after the filter files were read again.
             var config = Config.Current.ImageEnhanceFilter;
-            config.PropertyChanged += (s, e) => service.RequestCompile(config);
-            service.EffectsChanged += (s, e) => service.RequestCompile(config);
-            service.RequestCompile(config);
+            config.PropertyChanged += (s, e) => service.RequestCompile(config.Snapshot);
+            service.EffectsChanged += (s, e) => service.RequestCompile(config.Snapshot);
+            service.RequestCompile(config.Snapshot);
             return service;
         });
 
@@ -202,7 +202,7 @@ namespace NeeView
         /// </remarks>
         /// <param name="size">The requested picture size (a zero width or height keeps the aspect ratio; empty = the source size)</param>
         /// <param name="sourceSize">The image size, with the EXIF orientation applied</param>
-        public bool WillRun(ImageEnhanceFilterConfig config, Size size, Size sourceSize)
+        public bool WillRun(EnhanceFilterSnapshot config, Size size, Size sourceSize)
         {
             if (_disposed || !config.IsActive) return false;
             return SelectLayers(ResolveLayers(config), size, (int)Math.Round(sourceSize.Width), (int)Math.Round(sourceSize.Height)).Count > 0;
@@ -218,7 +218,7 @@ namespace NeeView
         /// <param name="limitedSize">The size the image is limited to by the maximum image size, or empty when it is not limited</param>
         /// <returns>The result, or null when the filters do not apply (no layer runs at this size,
         /// image too large, no usable layer, or filters not ready).</returns>
-        public EnhanceFilterResult? TryRun(Stream stream, BitmapInfo? info, Size size, Size limitedSize, ImageEnhanceFilterConfig config, CancellationToken token)
+        public EnhanceFilterResult? TryRun(Stream stream, BitmapInfo? info, Size size, Size limitedSize, EnhanceFilterSnapshot config, CancellationToken token)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!config.IsActive) return null;
@@ -266,7 +266,7 @@ namespace NeeView
         /// The layers that run at this size, when they are all ready (see IsReady); null when no layer runs or
         /// they are not ready. A filter that failed to compile meanwhile is left out and the layers are selected again.
         /// </summary>
-        private List<FilterLayer>? SelectReadyLayers(ImageEnhanceFilterConfig config, Size size, int sourceWidth, int sourceHeight, CancellationToken token)
+        private List<FilterLayer>? SelectReadyLayers(EnhanceFilterSnapshot config, Size size, int sourceWidth, int sourceHeight, CancellationToken token)
         {
             while (true)
             {
@@ -283,23 +283,39 @@ namespace NeeView
         private List<FilterLayer> SelectLayers(List<FilterLayer> layers, Size size, int sourceWidth, int sourceHeight)
         {
             if (layers.Count == 0 || sourceWidth <= 0 || sourceHeight <= 0) return [];
-            if ((long)sourceWidth * sourceHeight > _maxInputPixels()) return [];
+            if (IsTooLarge(sourceWidth, sourceHeight)) return [];
             var (targetWidth, targetHeight) = GetTargetSize(size, sourceWidth, sourceHeight);
             return FilterRunner.SelectLayers(sourceWidth, sourceHeight, targetWidth, targetHeight, layers);
         }
 
-        private List<FilterLayer> ResolveLayers(ImageEnhanceFilterConfig config)
+        /// <summary>
+        /// True when the image has more pixels than the filters take: then no layer runs.
+        /// </summary>
+        private bool IsTooLarge(int sourceWidth, int sourceHeight)
+        {
+            return (long)sourceWidth * sourceHeight > _maxInputPixels();
+        }
+
+        private List<FilterLayer> ResolveLayers(EnhanceFilterSnapshot config)
         {
             var layers = new List<FilterLayer>();
             foreach (var layer in config.Layers)
             {
-                if (!layer.IsEnabled || string.IsNullOrEmpty(layer.EffectId)) continue;
                 // A missing or broken filter is skipped (the effect panel shows why).
-                var entry = _library.Find(layer.EffectId);
-                if (entry?.Effect is null || _compileErrors.TryGetValue(entry.Effect, out _)) continue;
-                layers.Add(new FilterLayer(entry.Effect, layer.GetParameterDictionary()));
+                var effect = FindUsableEffect(layer.EffectId);
+                if (effect is null) continue;
+                layers.Add(new FilterLayer(effect, layer.Parameters));
             }
             return layers;
+        }
+
+        /// <summary>
+        /// The filter, or null when it does not exist, is broken or failed to compile. Reads the filter file when needed.
+        /// </summary>
+        private FilterEffect? FindUsableEffect(string id)
+        {
+            var effect = _library.Find(id)?.Effect;
+            return effect is null || _compileErrors.TryGetValue(effect, out _) ? null : effect;
         }
 
         private static FilterImage ToImage(BitmapSource source)

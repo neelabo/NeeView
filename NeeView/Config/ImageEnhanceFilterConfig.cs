@@ -19,7 +19,8 @@ namespace NeeView
     /// <remarks>
     /// Collections are <see cref="ObservableCollectionEx{T}"/> of plain objects so that
     /// <see cref="ObjectMerge"/> (used by effect profiles) deep-copies them with a single Reset.
-    /// Any change of a layer or of a parameter value raises PropertyChanged(nameof(Layers)).
+    /// Any change of a layer or of a parameter value raises PropertyChanged(nameof(Layers)), and
+    /// any change renews <see cref="Snapshot"/> first.
     /// </remarks>
     [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
     public partial class ImageEnhanceFilterConfig : ObservableObject
@@ -28,6 +29,7 @@ namespace NeeView
 
         [DefaultEquality] private bool _isEnabled;
         [OrderedEquality] private ObservableCollectionEx<EnhanceFilterLayer> _layers = new();
+        private volatile EnhanceFilterSnapshot _snapshot = EnhanceFilterSnapshot.Empty;
 
 
         public ImageEnhanceFilterConfig()
@@ -68,25 +70,28 @@ namespace NeeView
         }
 
         /// <summary>
-        /// True when enabled and at least one layer is enabled
+        /// The layers in use, frozen at the last change: for threads other than the one that changes the settings
         /// </summary>
         [JsonIgnore]
         [PropertyMapIgnore]
-        public bool IsActive => _isEnabled && _layers.Any(e => e.IsEnabled && !string.IsNullOrEmpty(e.EffectId));
+        public EnhanceFilterSnapshot Snapshot => _snapshot;
+
+        /// <summary>
+        /// True when enabled and at least one layer is in use
+        /// </summary>
+        [JsonIgnore]
+        [PropertyMapIgnore]
+        public bool IsActive => _snapshot.IsActive;
 
 
-        public int GetEnvironmentHashCode()
+        public int GetEnvironmentHashCode() => _snapshot.GetEnvironmentHashCode();
+
+        /// <summary>
+        /// True when the layer is applied to the pages: the filters and the layer are enabled, and a filter is chosen
+        /// </summary>
+        public bool IsUsable(EnhanceFilterLayer layer)
         {
-            var hash = new HashCode();
-            hash.Add(IsActive);
-            if (IsActive)
-            {
-                foreach (var layer in _layers.Where(e => e.IsEnabled))
-                {
-                    hash.Add(layer.GetEnvironmentHashCode());
-                }
-            }
-            return hash.ToHashCode();
+            return _isEnabled && layer.IsEnabled && !string.IsNullOrEmpty(layer.EffectId);
         }
 
         public bool CanCreateNew()
@@ -173,6 +178,22 @@ namespace NeeView
         private void Layer_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             OnPropertyChanged(nameof(Layers));
+        }
+
+        protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+        {
+            // On the thread that changed the settings, before the handlers that read it.
+            _snapshot = CreateSnapshot();
+            base.OnPropertyChanged(e);
+        }
+
+        private EnhanceFilterSnapshot CreateSnapshot()
+        {
+            var layers = _layers
+                .Where(IsUsable)
+                .Select(e => new EnhanceFilterLayerSnapshot(e.EffectId, e.GetParameterDictionary(), e.GetEnvironmentHashCode()))
+                .ToList();
+            return layers.Count > 0 ? new EnhanceFilterSnapshot(layers) : EnhanceFilterSnapshot.Empty;
         }
     }
 

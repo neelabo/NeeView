@@ -26,7 +26,7 @@ namespace NeeView
         /// <summary>
         /// Enhance filters. Not used when null
         /// </summary>
-        public ImageEnhanceFilterConfig? ImageEnhanceFilter { get; set; }
+        public EnhanceFilterSnapshot? ImageEnhanceFilter { get; set; }
 
         /// <summary>
         /// The size the image is limited to by the maximum image size, or empty when it is not limited.
