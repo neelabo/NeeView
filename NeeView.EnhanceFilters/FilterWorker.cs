@@ -40,9 +40,6 @@ namespace NeeView.EnhanceFilters
         }
 
 
-        /// <summary>Name of the adapter in use, or null before the first job.</summary>
-        public string? AdapterName { get; private set; }
-
         /// <summary>True when the current device is WARP (software).</summary>
         public bool IsWarp { get; private set; }
 
@@ -167,7 +164,6 @@ namespace NeeView.EnhanceFilters
                     {
                         _device = GpuDevice.Create(_forceWarp);
                         _runner = new FilterRunner(_device, _compiler);
-                        AdapterName = _device.AdapterName;
                         IsWarp = _device.IsWarp;
                     }
                     job.Result = job.Work(_runner, job.Token);

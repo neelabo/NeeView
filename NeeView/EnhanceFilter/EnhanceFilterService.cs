@@ -106,14 +106,12 @@ namespace NeeView
 
         public FilterLibrary Library => _library;
 
-        public ShaderCompiler Compiler => _compiler;
+        internal ShaderCompiler Compiler => _compiler;
 
         /// <summary>
         /// Incremented whenever the effect files may have changed or a compilation ended; part of the picture cache key.
         /// </summary>
         public int Version => _version;
-
-        public string? AdapterName => _worker.IsValueCreated ? _worker.Value.AdapterName : null;
 
 
         /// <summary>
@@ -212,25 +210,13 @@ namespace NeeView
 
         /// <summary>
         /// Decodes the image at its own size and runs the enabled filter layers whose conditions hold.
-        /// </summary>
-        /// <param name="size">The requested picture size (a zero width or height keeps the aspect ratio; empty = the source size)</param>
-        /// <returns>The filtered bitmap (its size may differ from the target), or null when the
-        /// filters do not apply (no layer runs at this size, image too large, no usable layer).</returns>
-        public BitmapSource? TryCreate(Stream stream, BitmapInfo? info, Size size, ImageEnhanceFilterConfig config, CancellationToken token)
-        {
-            var result = TryRun(stream, info, size, config, token);
-            if (result is null) return null;
-
-            var bitmap = ToBitmapSource(result.Image);
-            SetAppliedEffects(bitmap, result.Effects);
-            return bitmap;
-        }
-
-        /// <summary>
-        /// Same as <see cref="TryCreate"/>, but returns the result as BGRA pixels, so that a caller that
+        /// Returns the result as BGRA pixels (its size may differ from the target), so that a caller that
         /// resizes it further does not need a bitmap of the full result first. The caller records the
         /// filters of the picture it makes from it with <see cref="SetAppliedEffects"/>.
         /// </summary>
+        /// <param name="size">The requested picture size (a zero width or height keeps the aspect ratio; empty = the source size)</param>
+        /// <returns>The result, or null when the filters do not apply (no layer runs at this size,
+        /// image too large, no usable layer, or filters not ready).</returns>
         public EnhanceFilterResult? TryRun(Stream stream, BitmapInfo? info, Size size, ImageEnhanceFilterConfig config, CancellationToken token)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);

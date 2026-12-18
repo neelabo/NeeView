@@ -66,13 +66,6 @@ namespace NeeView
         public event EventHandler<EnhanceFilterCompileFailedEventArgs>? CompileFailed;
 
 
-        /// <summary>True while a compilation started by this service runs.</summary>
-        public bool IsCompiling
-        {
-            get { lock (_compileLock) return _pending.Count > 0; }
-        }
-
-
         /// <summary>
         /// Starts compiling the filters of the enabled layers in the background, and stops compiling the
         /// filters that the settings no longer use. Returns at once; the filters are read on another thread.
@@ -168,7 +161,7 @@ namespace NeeView
         /// <summary>
         /// The compile state of a filter. The driver step after compiling counts as compiling.
         /// </summary>
-        public EnhanceFilterCompileState GetCompileState(FilterEffect effect)
+        private EnhanceFilterCompileState GetCompileState(FilterEffect effect)
         {
             if (_compileErrors.TryGetValue(effect, out _)) return new(EnhanceFilterCompileStatus.Failed, 0, effect.Passes.Count);
             lock (_compileLock)
