@@ -194,7 +194,8 @@ namespace NeeView
         /// <param name="sourceSize">The image size, with the EXIF orientation applied, or empty when there is no page</param>
         /// <param name="appliedEffects">The filters the picture on screen was made with (<see cref="GetAppliedEffects"/>),
         /// or null to tell what a picture made now would get: a page gets its filters only when all of them are ready.</param>
-        public IReadOnlyList<EnhanceFilterLayerState> GetLayerStates(ImageEnhanceFilterConfig config, Size size, Size sourceSize, IReadOnlyList<FilterEffect>? appliedEffects = null)
+        /// <param name="runError">Why the filters failed to run on the picture on screen (<see cref="GetRunError"/>), or null.</param>
+        public IReadOnlyList<EnhanceFilterLayerState> GetLayerStates(ImageEnhanceFilterConfig config, Size size, Size sourceSize, IReadOnlyList<FilterEffect>? appliedEffects = null, string? runError = null)
         {
             var states = new EnhanceFilterLayerState[config.Layers.Count];
             var usable = new List<(int Index, FilterLayer Layer)>();
@@ -281,9 +282,14 @@ namespace NeeView
                         Status = tooLarge ? EnhanceFilterLayerStatus.TooLarge
                             : !evaluation.Runs ? EnhanceFilterLayerStatus.Skipped
                             : IsApplied(evaluation.Layer.Effect) ? EnhanceFilterLayerStatus.Applied
+                            : runError is not null ? EnhanceFilterLayerStatus.RunFailed
                             : waitsForCompile ? EnhanceFilterLayerStatus.Waiting
                             : EnhanceFilterLayerStatus.Processing
                     };
+                    if (state.Status == EnhanceFilterLayerStatus.RunFailed)
+                    {
+                        state = state with { Error = runError };
+                    }
                 }
                 states[index] = state;
             }

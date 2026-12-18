@@ -41,6 +41,12 @@ namespace NeeView
         /// </summary>
         Processing,
 
+        /// <summary>
+        /// The filter is ready and runs on this page, but running the filters on it failed: the picture on screen was
+        /// made without them (<see cref="EnhanceFilterLayerState.Error"/> tells why).
+        /// </summary>
+        RunFailed,
+
         /// <summary>The filter runs on this page.</summary>
         Applied,
     }
@@ -58,7 +64,7 @@ namespace NeeView
     /// </summary>
     public sealed record class EnhanceFilterLayerState(EnhanceFilterLayer Layer, EnhanceFilterLayerStatus Status)
     {
-        /// <summary>Error text (<see cref="EnhanceFilterLayerStatus.Error"/>), or null.</summary>
+        /// <summary>Error text (<see cref="EnhanceFilterLayerStatus.Error"/>, <see cref="EnhanceFilterLayerStatus.RunFailed"/>), or null.</summary>
         public string? Error { get; init; }
 
         /// <summary>Passes compiled or loaded so far (<see cref="EnhanceFilterLayerStatus.Compiling"/>).</summary>

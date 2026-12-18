@@ -270,6 +270,10 @@ namespace NeeView
                     SetStatus(EnhanceFilterStatusKind.Info, TextResources.GetString("Effect.EnhanceFilter.Status.Processing"), state.Condition is null ? null : CreateConditionText(state));
                     break;
 
+                case EnhanceFilterLayerStatus.RunFailed:
+                    SetStatus(EnhanceFilterStatusKind.Alert, TextResources.GetString("Effect.EnhanceFilter.Status.RunFailed"), state.Error);
+                    break;
+
                 case EnhanceFilterLayerStatus.Applied:
                     SetStatus(EnhanceFilterStatusKind.Applied, TextResources.GetString("Effect.EnhanceFilter.Status.Applied"), state.Condition is null ? null : CreateConditionText(state));
                     break;

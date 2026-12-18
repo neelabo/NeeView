@@ -5,7 +5,7 @@ namespace NeeView
 {
     /// <summary>
     /// Tells the user about the background compilation of the enhance filters: a notice while a compilation
-    /// that is worth waiting for starts and ends, and a toast when a filter fails to compile.
+    /// that is worth waiting for starts and ends, and a toast when a filter fails to compile or the filters fail to run.
     /// </summary>
     public static class EnhanceFilterNotifier
     {
@@ -35,6 +35,7 @@ namespace NeeView
                 }
             };
             service.CompileFailed += (s, e) => AppDispatcher.BeginInvoke(() => OnCompileFailed(e));
+            service.RunFailed += (s, e) => AppDispatcher.BeginInvoke(() => OnRunFailed(e));
         }
 
         private static void OnCompileStarted()
@@ -54,6 +55,12 @@ namespace NeeView
         private static void OnCompileFailed(EnhanceFilterCompileFailedEventArgs e)
         {
             var message = TextResources.GetFormatString("Effect.EnhanceFilter.CompileFailed", e.DisplayName);
+            ToastService.Current.Show(new Toast(message, TextResources.GetString("Effect.EnhanceFilter"), ToastIcon.Error));
+        }
+
+        private static void OnRunFailed(EnhanceFilterRunFailedEventArgs e)
+        {
+            var message = TextResources.GetFormatString("Effect.EnhanceFilter.RunFailed", e.Message);
             ToastService.Current.Show(new Toast(message, TextResources.GetString("Effect.EnhanceFilter"), ToastIcon.Error));
         }
     }

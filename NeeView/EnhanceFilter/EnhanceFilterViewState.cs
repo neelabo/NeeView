@@ -66,8 +66,12 @@ namespace NeeView
             {
                 return service.GetLayerStates(config, Size.Empty, Size.Empty);
             }
-            var applied = predict ? null : service.GetAppliedEffects(_viewContent?.ImageSource);
-            return service.GetLayerStates(config, pictureSize, sourceSize, applied);
+            if (predict)
+            {
+                return service.GetLayerStates(config, pictureSize, sourceSize);
+            }
+            var picture = _viewContent?.ImageSource;
+            return service.GetLayerStates(config, pictureSize, sourceSize, service.GetAppliedEffects(picture), service.GetRunError(picture));
         }
 
         private void Presenter_ViewContentChanged(object? sender, FrameViewContentChangedEventArgs e)

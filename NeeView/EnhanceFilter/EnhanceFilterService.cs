@@ -63,6 +63,8 @@ namespace NeeView
         private readonly Lazy<FilterWorker> _worker;
         private readonly ConditionalWeakTable<FilterEffect, string> _compileErrors = new();
         private readonly ConditionalWeakTable<object, IReadOnlyList<FilterEffect>> _appliedEffects = new();
+        private readonly ConditionalWeakTable<object, string> _runErrors = new();
+        private readonly HashSet<string> _reportedRunErrors = new();
         private int _version;
         private bool _disposed;
 
@@ -104,6 +106,12 @@ namespace NeeView
         [Subscribable]
         public event EventHandler? CompileErrorsChanged;
 
+        /// <summary>
+        /// Raised when the filters failed to run on a page, once for each reason until <see cref="Refresh"/> (on any thread).
+        /// </summary>
+        [Subscribable]
+        public event EventHandler<EnhanceFilterRunFailedEventArgs>? RunFailed;
+
         public FilterLibrary Library => _library;
 
         internal ShaderCompiler Compiler => _compiler;
@@ -123,6 +131,10 @@ namespace NeeView
             _library.Refresh();
             // Compile again: an unchanged filter keeps its instance, but a file it includes may have been fixed.
             _compileErrors.Clear();
+            lock (_reportedRunErrors)
+            {
+                _reportedRunErrors.Clear();
+            }
             Interlocked.Increment(ref _version);
             EffectsChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -260,6 +272,32 @@ namespace NeeView
         public IReadOnlyList<FilterEffect> GetAppliedEffects(object? picture)
         {
             return picture is not null && _appliedEffects.TryGetValue(picture, out var effects) ? effects : [];
+        }
+
+        /// <summary>
+        /// Records that a picture was made without the filters because they failed to run on it (see <see cref="RunFailed"/>).
+        /// </summary>
+        public void SetRunError(object picture, string error)
+        {
+            _runErrors.AddOrUpdate(picture, error);
+
+            bool isNew;
+            lock (_reportedRunErrors)
+            {
+                isNew = _reportedRunErrors.Add(error);
+            }
+            if (isNew)
+            {
+                RunFailed?.Invoke(this, new EnhanceFilterRunFailedEventArgs(error));
+            }
+        }
+
+        /// <summary>
+        /// Why the filters failed to run on a picture (see <see cref="SetRunError"/>), or null.
+        /// </summary>
+        public string? GetRunError(object? picture)
+        {
+            return picture is not null && _runErrors.TryGetValue(picture, out var error) ? error : null;
         }
 
         /// <summary>

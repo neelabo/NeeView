@@ -56,4 +56,16 @@ namespace NeeView
         /// <summary>Name of the filter as the filter menu shows it.</summary>
         public string DisplayName => Effect.Description ?? System.IO.Path.GetFileNameWithoutExtension(Effect.Path);
     }
+
+
+    public sealed class EnhanceFilterRunFailedEventArgs : EventArgs
+    {
+        public EnhanceFilterRunFailedEventArgs(string message)
+        {
+            Message = message;
+        }
+
+        /// <summary>Why the filters failed to run.</summary>
+        public string Message { get; }
+    }
 }
