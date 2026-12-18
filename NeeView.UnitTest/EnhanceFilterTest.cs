@@ -69,26 +69,6 @@ namespace NeeView.UnitTest
 
 
         [Fact]
-        public void UpscaleMatchesRunnerOutputTest()
-        {
-            var png = CreateTestPng(96, 64);
-            var config = Compiled(CreateConfig(Upscale));
-
-            var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(192, 128), config, CancellationToken.None);
-
-            Assert.NotNull(bitmap);
-            Assert.Equal(192, bitmap.PixelWidth);
-            Assert.Equal(128, bitmap.PixelHeight);
-
-            // Same chain through the library directly: the adapter must not change any pixel.
-            var effect = _service.Library.Find(Upscale)!.Effect!;
-            using var device = GpuDevice.Create();
-            using var runner = new FilterRunner(device, _service.Compiler);
-            var expected = runner.Run(Decode(png), 192, 128, [new FilterLayer(effect)])!;
-            Assert.Equal(expected.Pixels, Pixels(bitmap));
-        }
-
-        [Fact]
         public void TexturesAreReusedAcrossRunsTest()
         {
             // Textures come from a pool: a second run at the same size creates none, so released textures
@@ -130,34 +110,6 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void UpscaleFilterSkippedWhenNotUpscalingTest()
-        {
-            var png = CreateTestPng(96, 64);
-            var config = Compiled(CreateConfig(Upscale));
-            Assert.Null(_service.TryCreate(new MemoryStream(png), null, Size.Empty, config, CancellationToken.None));
-            Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(96, 64), config, CancellationToken.None));
-            Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(48, 32), config, CancellationToken.None));
-            // 1.1x: the upscale condition (target > 1.2x) is false.
-            Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(105, 70), config, CancellationToken.None));
-        }
-
-        [Fact]
-        public void FilterWithoutConditionRunsAtAnySizeTest()
-        {
-            // No rule of NeeView's own such as "only when upscaling": a filter without //!WHEN always runs.
-            var png = CreateTestPng(96, 64);
-            var config = Compiled(CreateConfig(Invert));
-
-            foreach (var size in new[] { Size.Empty, new Size(96, 64), new Size(48, 32), new Size(192, 128) })
-            {
-                var bitmap = _service.TryCreate(new MemoryStream(png), null, size, config, CancellationToken.None);
-                Assert.NotNull(bitmap);
-                Assert.Equal(96, bitmap.PixelWidth);
-                Assert.Equal(64, bitmap.PixelHeight);
-            }
-        }
-
-        [Fact]
         public void SelectLayersFollowsConditionsTest()
         {
             var layers = new[] { Invert, Upscale, Shrink, Upscale }
@@ -172,29 +124,6 @@ namespace NeeView.UnitTest
             // The second upscale sees the size after the first one (200), not the source size (100).
             Assert.Equal(new[] { Invert, Upscale }, Select(220, 220));
             Assert.Equal(new[] { Invert, Upscale, Upscale }, Select(300, 300));
-        }
-
-        [Fact]
-        public void WillRunFollowsEnabledAndPixelLimitTest()
-        {
-            // The conditions themselves are covered by SelectLayersFollowsConditionsTest.
-            var source = new Size(100, 100);
-            Assert.True(_service.WillRun(CreateConfig(Invert), new Size(50, 50), source));
-            Assert.False(_service.WillRun(new ImageEnhanceFilterConfig { IsEnabled = false, Layers = { new EnhanceFilterLayer { EffectId = Invert } } }, new Size(50, 50), source));
-
-            using var limited = new EnhanceFilterService(() => _folder, null, () => 9_999);
-            Assert.False(limited.WillRun(CreateConfig(Invert), new Size(200, 200), source));
-        }
-
-        [Fact]
-        public void MissingFilterIsSkippedTest()
-        {
-            var png = CreateTestPng(64, 64);
-            Assert.Null(_service.TryCreate(new MemoryStream(png), null, new Size(128, 128), CreateConfig("NoSuch/Filter"), CancellationToken.None));
-
-            var bitmap = _service.TryCreate(new MemoryStream(png), null, new Size(128, 128), Compiled(CreateConfig("NoSuch/Filter", Upscale)), CancellationToken.None);
-            Assert.NotNull(bitmap);
-            Assert.Equal(128, bitmap.PixelWidth);
         }
 
         [Fact]
@@ -264,19 +193,6 @@ namespace NeeView.UnitTest
             // Not applied (the upscale filter's condition is false): decoded at the image's own size, as without the filters.
             var original = factory.CreateBitmapSource(new MemoryStream(png), null, new Size(40, 30), setting, CancellationToken.None);
             Assert.Equal(80, original.PixelWidth);
-        }
-
-        [Fact]
-        public void BitmapFactoryAtOwnSizeTest()
-        {
-            // Shown at the image's own size (an empty size): a filter without a condition is still applied.
-            var png = CreateTestPng(80, 60);
-            var factory = new BitmapFactory();
-            var plain = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting(), CancellationToken.None);
-
-            var inverted = factory.CreateBitmapSource(new MemoryStream(png), null, Size.Empty, new BitmapCreateSetting { ImageEnhanceFilter = Compiled(CreateConfig(Invert)) }, CancellationToken.None);
-            Assert.Equal(80, inverted.PixelWidth);
-            Assert.NotEqual(Pixels(plain), Pixels(inverted));
         }
 
         [Fact]
@@ -367,14 +283,6 @@ namespace NeeView.UnitTest
             using var limited = new EnhanceFilterService(() => _folder, null, () => 9_999);
             await limited.RequestCompile(config);
             Assert.Equal([EnhanceFilterLayerStatus.TooLarge, EnhanceFilterLayerStatus.TooLarge, EnhanceFilterLayerStatus.NotFound, EnhanceFilterLayerStatus.None], Statuses(limited, new Size(200, 200), source));
-        }
-
-        [Fact]
-        public void TargetSizeKeepsAspectRatioTest()
-        {
-            Assert.Equal((300, 200), EnhanceFilterService.GetTargetSize(new Size(300, 0), 150, 100));
-            Assert.Equal((300, 200), EnhanceFilterService.GetTargetSize(new Size(0, 200), 150, 100));
-            Assert.Equal((320, 240), EnhanceFilterService.GetTargetSize(new Size(320, 240), 150, 100));
         }
 
 

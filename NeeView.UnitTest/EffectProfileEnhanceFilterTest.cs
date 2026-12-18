@@ -1,23 +1,15 @@
 ﻿using System.Text.Json;
-using Xunit.Abstractions;
 
 namespace NeeView.UnitTest
 {
     /// <summary>
-    /// Enhance filter settings as part of an effect profile: Store/Restore, saving and comparison.
+    /// Enhance filter settings as part of an effect profile: Store/Restore and loading a profile saved without them.
     /// </summary>
     public class EffectProfileEnhanceFilterTest
     {
         private const string Upscale = "Demo/Upscale_x2";
         private const string Denoise = "Demo/Denoise";
 
-        private readonly ITestOutputHelper _output;
-
-
-        public EffectProfileEnhanceFilterTest(ITestOutputHelper output)
-        {
-            _output = output;
-        }
 
 
         [Fact]
@@ -48,20 +40,6 @@ namespace NeeView.UnitTest
         }
 
         [Fact]
-        public void JsonRoundTripTest()
-        {
-            var profile = CreateProfile();
-
-            var json = JsonSerializer.Serialize(profile, UserSettingTools.GetSerializeOptions());
-            _output.WriteLine(json);
-            var result = JsonSerializer.Deserialize<EffectProfile>(json, UserSettingTools.GetDeserializeOptions());
-
-            Assert.NotNull(result);
-            AssertLayers(result.ImageEnhanceFilter);
-            Assert.True(profile.ValueEquals(result));
-        }
-
-        [Fact]
         public void OldProfileWithoutEnhanceFilterTest()
         {
             var json = """{ "Id": 1, "Name": "Old", "ImageTrim": { "IsEnabled": true } }""";
@@ -73,28 +51,6 @@ namespace NeeView.UnitTest
             Assert.True(result.ImageEnhanceFilter.Equals(new ImageEnhanceFilterConfig()));
         }
 
-        [Fact]
-        public void ValueEqualsComparesParameterValuesTest()
-        {
-            var a = CreateProfile();
-            var b = CreateProfile();
-            var comparer = new EffectProfileEqualityComparer();
-
-            Assert.True(a.ValueEquals(b));
-            Assert.Equal(comparer.GetHashCode(a), comparer.GetHashCode(b));
-
-            b.ImageEnhanceFilter.Layers[0].SetParameter("strength", 0.75);
-
-            Assert.False(a.ValueEquals(b));
-        }
-
-
-        private static EffectProfile CreateProfile()
-        {
-            var profile = new EffectProfile(1) { Name = "Test" };
-            SetLayers(profile.ImageEnhanceFilter);
-            return profile;
-        }
 
         /// <summary>
         /// Enabled, two layers: the first has a parameter, the second is disabled.

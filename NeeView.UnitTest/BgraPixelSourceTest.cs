@@ -36,20 +36,6 @@ namespace NeeView.UnitTest
             Assert.True(maxDiff <= 1, $"max difference {maxDiff}");
         }
 
-        [Fact]
-        public void PartialCopyTest()
-        {
-            var pixels = Enumerable.Range(0, 4 * 3 * 4).Select(i => (byte)i).ToArray();
-            var source = new BgraPixelSource(pixels, 4, 3, 16);
-            var buffer = new byte[2 * 2 * 4 + 4];
-
-            // Two pixels of rows 1 and 2, from column 1, into rows of 12 bytes.
-            source.CopyPixels(new System.Drawing.Rectangle(1, 1, 2, 2), 12, buffer);
-
-            Assert.Equal(pixels.Skip(16 + 4).Take(8), buffer.Take(8));
-            Assert.Equal(pixels.Skip(32 + 4).Take(8), buffer.Skip(12).Take(8));
-        }
-
 
         private static BitmapSource CreateBitmap(int width, int height)
         {

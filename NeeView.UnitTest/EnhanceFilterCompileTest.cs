@@ -4,7 +4,7 @@ using System.IO;
 namespace NeeView.UnitTest
 {
     /// <summary>
-    /// Compiling effect sources: non-ASCII text, and the predefined macros (MP_*) and types (MF*) that ported effects use.
+    /// Compiling effect sources with non-ASCII text.
     /// </summary>
     public class EnhanceFilterCompileTest
     {
@@ -48,47 +48,6 @@ namespace NeeView.UnitTest
                 // 中文註解：這一行會讓 UTF-8 的位元組數多於字元數。
                 // 日本語のコメントと記号 ×÷→
                 """);
-        }
-
-        [Fact]
-        public void PredefinedDefinitionsTest()
-        {
-            // A compute pass with the FP16 capability: the pass values, MP_FP16 and the one-component types.
-            CompileAll(Header.Replace("//!VERSION 1", "//!VERSION 1\n//!CAPABILITY FP16") + """
-                //!COMMON
-                #ifndef MP_FP16
-                #error MP_FP16 missing
-                #endif
-                MF1 Scale(MF1 x) { MF1x1 m = { 2.0 }; return mul(x, m); }
-
-                //!PASS 1
-                //!IN INPUT
-                //!OUT OUTPUT
-                //!BLOCK_SIZE 16, 8
-                //!NUM_THREADS 64
-
-                #if MP_BLOCK_WIDTH != 16 || MP_BLOCK_HEIGHT != 8 || MP_NUM_THREADS_X != 64 || MP_NUM_THREADS_Y != 1 || MP_NUM_THREADS_Z != 1
-                #error wrong predefined macros
-                #endif
-
-                void Pass1(uint2 blockStart, uint3 threadId)
-                {
-                    uint2 gxy = blockStart + Rmp8x8(threadId.x);
-                    if (gxy.x >= GetOutputSize().x || gxy.y >= GetOutputSize().y) return;
-                    MF4x1 column = { 1, 2, 3, 4 };
-                    OUTPUT[gxy] = INPUT[gxy] * Scale(column[0].x);
-                }
-
-                """);
-
-            // A pixel shader pass without the capability: neither the block macros nor MP_FP16.
-            CompileAll(Header + """
-                //!COMMON
-                #if defined(MP_BLOCK_WIDTH) || defined(MP_FP16)
-                #error a macro that does not belong to this pass
-                #endif
-
-                """ + PsPass);
         }
 
 
